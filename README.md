@@ -34,3 +34,20 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Google AdSense (opcional)
+
+O suporte já está no código e fica **desligado** enquanto as variáveis de ambiente não forem definidas (nenhum espaço vazio é renderizado).
+
+### Como ativar
+1. Crie a conta em https://adsense.google.com e cadastre o site (hunter-osint.vercel.app ou domínio próprio).
+2. No painel do AdSense, copie seu ID de editor (`ca-pub-XXXXXXXXXXXXXXXX`).
+3. Na Vercel (Project → Settings → Environment Variables), defina:
+   - `NEXT_PUBLIC_ADSENSE_CLIENT=ca-pub-XXXXXXXXXXXXXXXX`
+   - (Opcional, após aprovação) crie blocos de anúncio responsivos e defina os IDs:
+     - `NEXT_PUBLIC_ADSENSE_SLOT_HOME`
+     - `NEXT_PUBLIC_ADSENSE_SLOT_DOCS`
+     - `NEXT_PUBLIC_ADSENSE_SLOT_TOOLS`
+4. Faça um novo deploy. A meta `google-adsense-account` e o `/ads.txt` passam a ser servidos automaticamente para verificação.
+5. Aguarde a aprovação do site pelo Google. Sem slot IDs, só o script carrega (dá para usar Auto Ads pelo painel); com slot IDs, aparece 1 bloco rotulado "Publicidade" na home, em /docs e em /tools.
+6. Nunca clique nos próprios anúncios nem peça cliques — viola a política do AdSense. Anúncios não aparecem em /login, no quadro investigativo nem em /configuracoes.
