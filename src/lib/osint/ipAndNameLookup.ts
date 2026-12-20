@@ -247,10 +247,10 @@ export async function investigateIP(
 
   // BGP Prefix via RIPEstat (free, no key)
   try {
-    const ripeRes = await fetchWithTimeout(
+    const ripeRes = await fetchWithRetry(
       `https://stat.ripe.net/data/network-info/data.json?resource=${encodeURIComponent(ip)}`,
       {},
-      3500
+      { timeoutMs: 3500, retries: 1 }
     );
     if (ripeRes.ok) {
       const ripe = (await ripeRes.json()) as {

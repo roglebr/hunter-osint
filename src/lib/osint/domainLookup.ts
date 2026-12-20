@@ -582,7 +582,7 @@ export async function investigateDomain(
   // 4. robots.txt & /.well-known/security.txt
   await Promise.allSettled([
     (async () => {
-      const robRes = await fetchWithTimeout(`https://${domain}/robots.txt`, {}, 2500);
+      const robRes = await fetchWithRetry(`https://${domain}/robots.txt`, {}, { timeoutMs: 2500, retries: 1 });
       if (robRes.ok) {
         const text = (await robRes.text()).slice(0, 8000);
         if (/user-agent:/i.test(text)) {
@@ -594,10 +594,10 @@ export async function investigateDomain(
       }
     })(),
     (async () => {
-      const secRes = await fetchWithTimeout(
+      const secRes = await fetchWithRetry(
         `https://${domain}/.well-known/security.txt`,
         {},
-        2500
+        { timeoutMs: 2500, retries: 1 }
       );
       if (secRes.ok) {
         const text = (await secRes.text()).slice(0, 4000);
