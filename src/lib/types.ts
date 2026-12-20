@@ -24,6 +24,9 @@ export interface UserApiKeys {
   hibpKey?: string;
   virustotalKey?: string;
   shodanKey?: string;
+  serpApiKey?: string;
+  googleSearchKey?: string;
+  googleSearchCx?: string;
 }
 
 export interface InvestigationNodeData extends Record<string, unknown> {
