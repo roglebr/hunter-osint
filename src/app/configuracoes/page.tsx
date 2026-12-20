@@ -91,6 +91,24 @@ export default function ConfiguracoesPage() {
       placeholder: 'x-apikey',
     },
     {
+      key: 'serpApiKey',
+      label: 'SerpApi (Busca web real no quadro — CPF, telefone, nome, empresa)',
+      hint: 'Plano gratuito em serpapi.com (crie a conta e copie a API key do painel)',
+      placeholder: 'serpapi-key',
+    },
+    {
+      key: 'googleSearchKey',
+      label: 'Google Custom Search — API Key (alternativa grátis à SerpApi)',
+      hint: '100 consultas/dia grátis: console.cloud.google.com → ative Custom Search API → Credenciais',
+      placeholder: 'AIza...',
+    },
+    {
+      key: 'googleSearchCx',
+      label: 'Google Custom Search — CX (ID do mecanismo de busca)',
+      hint: 'Crie em programmablesearchengine.google.com (buscar em toda a web) e copie o Search engine ID',
+      placeholder: 'cx / search engine id',
+    },
+    {
       key: 'shodanKey',
       label: 'Shodan (Portas e Serviços de IPs)',
       hint: 'Chave em account.shodan.io',
