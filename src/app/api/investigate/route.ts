@@ -81,7 +81,7 @@ export async function POST(req: NextRequest) {
         result = await investigatePhone(value, includeMockFallback);
         break;
       case 'cpf':
-        result = await investigateCPF(value, includeMockFallback);
+        result = await investigateCPF(value, includeMockFallback, apiKeys);
         break;
       case 'ip':
         result = await investigateIP(value, apiKeys);
