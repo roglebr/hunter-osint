@@ -27,14 +27,14 @@ const GUIDES = [
       'Returns country, city, ASN, ISP and coordinates via ip-api.com (with ipwho.is fallback) plus Reverse DNS (PTR). Lists open ports and services when Shodan key is configured.',
   },
   {
-    titlePt: 'CNPJ, Empresas & Diários Oficiais (BrasilAPI + Compras.gov + Querido Diário)',
-    titleEn: 'CNPJ, Companies & Official Gazettes (BrasilAPI + Compras.gov + Querido Diário)',
+    titlePt: 'CNPJ, Empresas & Diários Oficiais (BrasilAPI + ReceitaWS fallback + Compras.gov + Querido Diário)',
+    titleEn: 'CNPJ, Companies & Official Gazettes (BrasilAPI + ReceitaWS fallback + Compras.gov + Querido Diário)',
     statusPt: 'Fase 1 + Fase 2 (Transparência)',
     statusEn: 'Phase 1 + Phase 2 (Transparency)',
     descPt:
-      'Consulta Receita Federal via BrasilAPI (razão social, QSA de sócios, contatos e CEP), contratos públicos no Compras.gov.br, diários municipais no Querido Diário (OKBR) e pivôs PNCP. Com chave do Portal da Transparência em Configurações, consulta sanções CEIS.',
+      'Consulta Receita Federal via BrasilAPI (razão social, QSA de sócios, contatos e CEP), com fallback automático para a ReceitaWS se a BrasilAPI falhar; contratos públicos no Compras.gov.br, diários municipais no Querido Diário (OKBR) e pivôs PNCP. Com chave do Portal da Transparência em Configurações, consulta sanções CEIS.',
     descEn:
-      'Queries Brazilian corporate registry via BrasilAPI (partners QSA, contacts, ZIP), public contracts on Compras.gov.br, municipal gazettes via Querido Diário, and CEIS sanctions with a user Transparency Portal key.',
+      'Queries Brazilian corporate registry via BrasilAPI (partners QSA, contacts, ZIP) with automatic ReceitaWS fallback, public contracts on Compras.gov.br, municipal gazettes via Querido Diário, and CEIS sanctions with a user Transparency Portal key.',
   },
   {
     titlePt: 'CEP / Endereço (BrasilAPI CEP v2 + ViaCEP)',
@@ -62,9 +62,9 @@ const GUIDES = [
     statusPt: 'Fase 1 + Fase 2 (HIBP)',
     statusEn: 'Phase 1 + Phase 2 (HIBP)',
     descPt:
-      'Valida MX, consulta Gravatar, GitHub Email Search, checagem estilo Holehe (Duolingo) e exposições públicas no XposedOrNot (ou HIBP na Fase 2). Nunca exibe senhas.',
+      'Valida MX via Cloudflare DoH (fallback Google DoH), consulta Gravatar, GitHub Email Search, checagem estilo Holehe (Duolingo) e exposições públicas no XposedOrNot (ou HIBP na Fase 2), tudo em paralelo com retry. Nunca exibe senhas.',
     descEn:
-      'Validates MX, checks Gravatar, GitHub Email Search, Holehe-style check, and public breaches via XposedOrNot (or HIBP in Phase 2). Never exposes passwords.',
+      'Validates MX via Cloudflare DoH (Google DoH fallback), checks Gravatar, GitHub Email Search, Holehe-style check, and public breaches via XposedOrNot (or HIBP in Phase 2), in parallel with retries. Never exposes passwords.',
   },
   {
     titlePt: 'Username (GitHub, Reddit, Keybase, HN, Bluesky + WhatsMyName)',
