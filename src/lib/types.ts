@@ -16,7 +16,8 @@ export type EntityType =
   | 'placa'
   | 'pix'
   | 'texto'
-  | 'crypto';
+  | 'crypto'
+  | 'chassi';
 
 export type ConfidenceLevel = 'confirmado' | 'provável' | 'possível';
 

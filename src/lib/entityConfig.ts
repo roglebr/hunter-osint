@@ -200,6 +200,17 @@ export const ENTITY_CONFIG: Record<EntityType, EntityMeta> = {
     badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
     placeholder: 'ex: bc1q... ou 0x...',
   },
+  chassi: {
+    type: 'chassi',
+    label: 'Chassi / VIN',
+    labelEn: 'Chassis / VIN',
+    color: '#38bdf8',
+    borderClass: 'border-sky-500/50',
+    bgClass: 'bg-sky-500/10',
+    textClass: 'text-sky-400',
+    badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/30',
+    placeholder: 'ex: 9BWZZZ377VT004251 (17 caracteres)',
+  },
   pix: {
     type: 'pix',
     label: 'Chave Pix',
@@ -226,6 +237,7 @@ export const STARTER_TYPES: EntityType[] = [
   'phone',
   'username',
   'placa',
+  'chassi',
   'pix',
   'texto',
 ];
