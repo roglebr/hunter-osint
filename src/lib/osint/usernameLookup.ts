@@ -197,6 +197,69 @@ export async function investigateUsername(
     discoveries.push(entity);
   };
 
+  const seenBioEntities = new Set<string>();
+  const extractBioEntities = (
+    bio: string | null | undefined,
+    sourceLabel: string,
+    sourceUrl: string
+  ) => {
+    if (!bio || !bio.trim()) return;
+
+    const emails = bio.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) ?? [];
+    for (const email of emails.slice(0, 2)) {
+      const low = email.toLowerCase();
+      if (seenBioEntities.has(`email:${low}`)) continue;
+      seenBioEntities.add(`email:${low}`);
+      discoveries.push({
+        type: 'email',
+        label: low,
+        value: low,
+        relation: `E-mail na bio (${sourceLabel})`,
+        source: `${sourceLabel} Bio`,
+        sourceUrl,
+        confidence: 'confirmado',
+      });
+    }
+
+    const waMatches =
+      bio.match(/https?:\/\/(?:wa\.me|api\.whatsapp\.com\/send\?phone=)\/?(\d{10,15})/gi) ?? [];
+    for (const wa of waMatches.slice(0, 2)) {
+      const digits = wa.replace(/\D/g, '');
+      if (digits.length >= 10 && !seenBioEntities.has(`phone:${digits}`)) {
+        seenBioEntities.add(`phone:${digits}`);
+        discoveries.push({
+          type: 'phone',
+          label: `+${digits}`,
+          value: `+${digits}`,
+          relation: `WhatsApp na bio (${sourceLabel})`,
+          source: `${sourceLabel} Bio`,
+          sourceUrl,
+          confidence: 'confirmado',
+        });
+      }
+    }
+
+    const mentions = bio.match(/(?:^|\s)@([a-zA-Z0-9_.]{3,30})/g) ?? [];
+    for (const rawM of mentions.slice(0, 2)) {
+      const m = rawM.trim().replace(/^@/, '');
+      if (
+        m.toLowerCase() !== username.toLowerCase() &&
+        !seenBioEntities.has(`user:${m.toLowerCase()}`)
+      ) {
+        seenBioEntities.add(`user:${m.toLowerCase()}`);
+        discoveries.push({
+          type: 'username',
+          label: `@${m}`,
+          value: m,
+          relation: `Mencionado na bio (${sourceLabel})`,
+          source: `${sourceLabel} Bio`,
+          sourceUrl,
+          confidence: 'provável',
+        });
+      }
+    }
+  };
+
   const wmnSitesPromise = getWhatsMyNameSites();
   const deadline = Date.now() + WMN_BUDGET_MS + 8000;
 
@@ -232,6 +295,7 @@ export async function investigateUsername(
           relation: 'Site no perfil GitHub', source: 'GitHub API', sourceUrl: gh.html_url, confidence: 'confirmado',
         });
       }
+      extractBioEntities(gh.bio, 'GitHub', gh.html_url);
     })(),
     (async () => {
       const r = await fetchJson<Array<{ username?: string; name?: string; avatar_url?: string; web_url?: string; bio?: string }>>(
@@ -305,6 +369,11 @@ export async function investigateUsername(
           sourceUrl: `https://bsky.app/profile/${r.data.handle}`, confidence: 'confirmado',
           details: { bio: r.data.description ?? null },
         });
+        extractBioEntities(
+          r.data.description,
+          'Bluesky',
+          `https://bsky.app/profile/${r.data.handle}`
+        );
       }
     })(),
     (async () => {
@@ -319,6 +388,7 @@ export async function investigateUsername(
           source: 'Dev.to API', sourceUrl: `https://dev.to/${r.data.username}`, confidence: 'confirmado',
           details: { bio: r.data.summary ?? null },
         });
+        extractBioEntities(r.data.summary, 'Dev.to', `https://dev.to/${r.data.username}`);
       }
     })(),
     (async () => {
@@ -531,6 +601,27 @@ export async function investigateUsername(
   if (wmnInconclusive > 0) {
     warnings.push(`WhatsMyName: ${wmnInconclusive} sites inconclusivos (bloqueio/timeout).`);
   }
+
+  // Pivôs públicos Instagram (histórico Wayback + Google Dork sem login)
+  addSocial({
+    networkKey: 'instagram-dork',
+    type: 'social',
+    label: `Instagram Dork: @${username}`,
+    value: `https://www.google.com/search?q=${enc(`site:instagram.com "${username}"`)}`,
+    relation: 'Busca indexada Instagram',
+    source: 'OSINT Pivot',
+    confidence: 'possível',
+  });
+  addSocial({
+    networkKey: 'instagram-wayback',
+    type: 'social',
+    label: `Wayback Instagram: @${username}`,
+    value: `https://web.archive.org/web/*/instagram.com/${enc(username)}`,
+    relation: 'Histórico arquivado (Wayback)',
+    source: 'OSINT Pivot',
+    confidence: 'possível',
+  });
+
   updatedDetails.redesEncontradas = discoveries.filter((d) => d.type === 'social').length;
 
   // Ordena: confirmado → provável → possível, mantendo nome/domínio/variantes no fim
