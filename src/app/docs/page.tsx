@@ -12,7 +12,7 @@ const GUIDES = [
     statusPt: 'Fase 1 — Sem chave',
     statusEn: 'Phase 1 — No key',
     descPt:
-      'Consulta RDAP oficial (Registro.br / RDAP.org), DNS completo via Cloudflare DoH (A, AAAA, CNAME, MX, NS, TXT/SPF e _dmarc), subdomínios via crt.sh, relatórios no urlscan.io, histórico no Wayback CDX e extração HTML de e-mails, CNPJs, WhatsApp e redes sociais. Suporta VirusTotal na Fase 2.',
+      'Consulta RDAP oficial (Registro.br / RDAP.org), DNS completo via Cloudflare DoH, subdomínios e validade de certificados via crt.sh (válidos/expirados), urlscan.io, histórico Wayback (primeira/última captura) e extração HTML de e-mails (com validação MX), CNPJs, WhatsApp e redes sociais. Suporta VirusTotal na Fase 2.',
     descEn:
       'Queries official RDAP (Registro.br / RDAP.org), full DNS via Cloudflare DoH (A, AAAA, CNAME, MX, NS, TXT/SPF, _dmarc), subdomains via crt.sh, urlscan.io reports, Wayback CDX history, and HTML extraction. Supports VirusTotal in Phase 2.',
   },
@@ -62,7 +62,7 @@ const GUIDES = [
     statusPt: 'Fase 1 + Fase 2 (HIBP)',
     statusEn: 'Phase 1 + Phase 2 (HIBP)',
     descPt:
-      'Valida MX via Cloudflare DoH (fallback Google DoH), consulta Gravatar, GitHub Email Search, checagem estilo Holehe (Duolingo) e exposições públicas no XposedOrNot (ou HIBP na Fase 2), tudo em paralelo com retry. Nunca exibe senhas.',
+      'Valida MX via Cloudflare DoH (fallback Google DoH), consulta Gravatar, GitHub Email Search, checagens estilo Holehe que não notificam o alvo (Duolingo, Spotify, WordPress), empresa provável pelo domínio corporativo, busca web real (SerpApi/Google) e exposições no XposedOrNot (ou HIBP na Fase 2). Nunca exibe senhas nem dispara e-mail.',
     descEn:
       'Validates MX via Cloudflare DoH (Google DoH fallback), checks Gravatar, GitHub Email Search, Holehe-style check, and public breaches via XposedOrNot (or HIBP in Phase 2), in parallel with retries. Never exposes passwords.',
   },
@@ -72,9 +72,19 @@ const GUIDES = [
     statusPt: 'Fase 1 — Sem chave',
     statusEn: 'Phase 1 — No key',
     descPt:
-      'Consulta APIs públicas (GitHub, Reddit, Keybase, HackerNews, Bluesky) e verifica presença na lista oficial WhatsMyName (wmn-data.json) com limite de concorrência e timeout.',
+      'Consulta APIs públicas com avatar (GitHub, Reddit, Keybase, HackerNews, Bluesky) e verifica até ~120 sites do WhatsMyName oficial (só checagens confiáveis com e_string, sem NSFW/anti-bot) com concorrência limitada e timeout curto.',
     descEn:
       'Queries public APIs (GitHub, Reddit, Keybase, HN, Bluesky) and checks the official WhatsMyName dataset (wmn-data.json) with bounded concurrency and timeouts.',
+  },
+  {
+    titlePt: 'Busca Web Real, Nome/Empresa, CPF & Telefone (SerpApi / Google Custom Search)',
+    titleEn: 'Real Web Search, Name/Company, CPF & Phone (SerpApi / Google Custom Search)',
+    statusPt: 'Fase 2 — Chave gratuita',
+    statusEn: 'Phase 2 — Free key',
+    descPt:
+      'Com SerpApi ou Google Custom Search (100/dia grátis) em Configurações, resultados web viram nós no quadro para CPF, telefone, nome, empresa e e-mail (sem scraping). Nome ganha pivôs Transparência/Escavador/empresa-sócio e Querido Diário; não há API pública gratuita de QSA reverso, então esse passo segue como pivô honesto. O quadro exporta relatório imprimível/PDF com nós, fontes, confiança e data.',
+    descEn:
+      'With SerpApi or Google Custom Search (100/day free) in Settings, web results become board nodes for CPF, phone, name, company and email (no scraping). Name gains Transparency/Escavador/company pivots and Querido Diário; there is no free public reverse-QSA API, so that step stays an honest pivot. The board exports a printable/PDF report with nodes, sources, confidence and date.',
   },
   {
     titlePt: 'Imagens (EXIF + OCR Local + Busca Reversa)',
