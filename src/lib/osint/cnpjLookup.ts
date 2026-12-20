@@ -121,6 +121,7 @@ export async function investigateCNPJ(rawInput: string): Promise<{
           relation: socio.qualificacao_socio || 'Sócio (QSA)',
           subtitle: socio.faixa_etaria ? `Faixa: ${socio.faixa_etaria}` : undefined,
           source: 'BrasilAPI QSA',
+          confidence: 'alta',
           details: {
             qualificacao: socio.qualificacao_socio ?? null,
             faixaEtaria: socio.faixa_etaria ?? null,
@@ -128,6 +129,61 @@ export async function investigateCNPJ(rawInput: string): Promise<{
         });
       }
     }
+
+    // 2. PNCP / Compras.gov.br (Contratos Públicos)
+    try {
+      const comprasRes = await fetchWithTimeout(
+        `https://dadosabertos.compras.gov.br/modulo-contratos/1_consultarContratos?niFornecedor=${digits}&pagina=1&tamanhoPagina=3`,
+        {},
+        4500
+      );
+      if (comprasRes.ok) {
+        const compras = (await comprasRes.json()) as {
+          resultado?: Array<{
+            numeroContrato?: string;
+            nomeOrgao?: string;
+            valorGlobal?: number;
+          }>;
+        };
+        const contratos = compras.resultado ?? [];
+        if (contratos.length > 0) {
+          sourceSummary.push('Compras.gov.br');
+          updatedDetails.contratosPublicos = contratos.length;
+          for (const c of contratos.slice(0, 2)) {
+            discoveries.push({
+              type: 'metadata',
+              label: `Contrato: ${c.nomeOrgao || 'Órgão Público'}`,
+              value: `Contrato ${c.numeroContrato || ''} • R$ ${c.valorGlobal ?? '--'}`,
+              relation: 'Contrato Público (Compras.gov)',
+              source: 'Dados Abertos Compras.gov',
+              confidence: 'alta',
+            });
+          }
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+
+    // 3. Portal da Transparência / PNCP / Jusbrasil OSINT Pivots
+    discoveries.push(
+      {
+        type: 'social',
+        label: 'Portal da Transparência (Sanções/Contratos)',
+        value: `https://portaldatransparencia.gov.br/busca?termo=${digits}`,
+        relation: 'Pivô Transparência BR',
+        source: 'OSINT Pivot',
+        confidence: 'media',
+      },
+      {
+        type: 'social',
+        label: 'PNCP (Contratações Públicas)',
+        value: `https://pncp.gov.br/app/contratos?q=${digits}`,
+        relation: 'Pivô PNCP',
+        source: 'OSINT Pivot',
+        confidence: 'media',
+      }
+    );
   } catch {
     warnings.push('Falha ao consultar BrasilAPI.');
   }

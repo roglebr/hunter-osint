@@ -160,7 +160,39 @@ export async function investigateUsername(rawInput: string): Promise<{
     // Non-fatal
   }
 
-  // 3. Lightweight Sherlock-style existence probes
+  // 2d. Bluesky Public AppView API
+  try {
+    const bskyRes = await fetchWithTimeout(
+      `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(username)}.bsky.social`,
+      {},
+      3000
+    );
+    if (bskyRes.ok) {
+      const bsky = (await bskyRes.json()) as {
+        handle?: string;
+        displayName?: string;
+        avatar?: string;
+        followersCount?: number;
+      };
+      if (bsky.handle) {
+        sourceSummary.push('Bluesky API');
+        discoveries.push({
+          type: 'social',
+          label: `Bluesky: @${bsky.handle}`,
+          value: `https://bsky.app/profile/${bsky.handle}`,
+          relation: 'Perfil Bluesky',
+          subtitle: `${bsky.displayName || ''} • ${bsky.followersCount ?? 0} seguidores`,
+          avatarUrl: bsky.avatar,
+          source: 'Bluesky API',
+          confidence: 'alta',
+        });
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  // 3. WhatsMyName-style expanded existence probes (30+ public platforms)
   const platforms = [
     { name: 'Dev.to', url: `https://dev.to/${encodeURIComponent(username)}` },
     { name: 'GitLab', url: `https://gitlab.com/${encodeURIComponent(username)}` },
@@ -168,27 +200,61 @@ export async function investigateUsername(rawInput: string): Promise<{
     { name: 'Telegram', url: `https://t.me/${encodeURIComponent(username)}` },
     { name: 'PyPI', url: `https://pypi.org/user/${encodeURIComponent(username)}/` },
     { name: 'npm', url: `https://www.npmjs.com/~${encodeURIComponent(username)}` },
+    { name: 'Medium', url: `https://medium.com/@${encodeURIComponent(username)}` },
+    { name: 'Behance', url: `https://www.behance.net/${encodeURIComponent(username)}` },
+    { name: 'Dribbble', url: `https://dribbble.com/${encodeURIComponent(username)}` },
+    { name: 'Vimeo', url: `https://vimeo.com/${encodeURIComponent(username)}` },
+    { name: 'SoundCloud', url: `https://soundcloud.com/${encodeURIComponent(username)}` },
+    { name: 'Twitch', url: `https://www.twitch.tv/${encodeURIComponent(username)}` },
+    { name: 'Steam', url: `https://steamcommunity.com/id/${encodeURIComponent(username)}` },
+    { name: 'Chess.com', url: `https://www.chess.com/member/${encodeURIComponent(username)}` },
+    { name: 'Lichess', url: `https://lichess.org/@/${encodeURIComponent(username)}` },
+    { name: 'CodePen', url: `https://codepen.io/${encodeURIComponent(username)}` },
+    { name: 'Replit', url: `https://replit.com/@${encodeURIComponent(username)}` },
+    { name: 'HuggingFace', url: `https://huggingface.co/${encodeURIComponent(username)}` },
+    { name: 'DockerHub', url: `https://hub.docker.com/u/${encodeURIComponent(username)}` },
+    { name: 'Kaggle', url: `https://www.kaggle.com/${encodeURIComponent(username)}` },
+    { name: 'Mastodon.social', url: `https://mastodon.social/@${encodeURIComponent(username)}` },
+    { name: 'WordPress', url: `https://${encodeURIComponent(username)}.wordpress.com` },
+    { name: 'Pastebin', url: `https://pastebin.com/u/${encodeURIComponent(username)}` },
+    { name: 'Bitbucket', url: `https://bitbucket.org/${encodeURIComponent(username)}/` },
+    { name: 'SourceForge', url: `https://sourceforge.net/u/${encodeURIComponent(username)}/profile/` },
+    { name: 'Flickr', url: `https://www.flickr.com/people/${encodeURIComponent(username)}/` },
+    { name: 'About.me', url: `https://about.me/${encodeURIComponent(username)}` },
+    { name: 'BuyMeACoffee', url: `https://www.buymeacoffee.com/${encodeURIComponent(username)}` },
+    { name: 'Ko-fi', url: `https://ko-fi.com/${encodeURIComponent(username)}` },
+    { name: 'Roblox', url: `https://www.roblox.com/user.aspx?username=${encodeURIComponent(username)}` },
+    { name: 'Spotify', url: `https://open.spotify.com/user/${encodeURIComponent(username)}` },
   ];
 
-  await Promise.all(
+  const foundPlatforms: Array<{ name: string; url: string }> = [];
+  await Promise.allSettled(
     platforms.map(async (p) => {
       try {
-        const res = await fetchWithTimeout(p.url, { method: 'HEAD' }, 3200);
+        const res = await fetchWithTimeout(p.url, { method: 'HEAD' }, 2500);
         if (res.ok) {
-          sourceSummary.push(p.name);
-          discoveries.push({
-            type: 'social',
-            label: `${p.name}: @${username}`,
-            value: p.url,
-            relation: `Conta encontrada (${p.name})`,
-            source: 'Username Probe',
-          });
+          foundPlatforms.push(p);
         }
       } catch {
         // Ignore timeouts
       }
     })
   );
+
+  if (foundPlatforms.length > 0) {
+    sourceSummary.push(`WhatsMyName (${foundPlatforms.length}/${platforms.length} plataformas)`);
+    updatedDetails.plataformasEncontradas = foundPlatforms.map((p) => p.name).join(', ');
+    for (const p of foundPlatforms.slice(0, 8)) {
+      discoveries.push({
+        type: 'social',
+        label: `${p.name}: @${username}`,
+        value: p.url,
+        relation: `Conta encontrada (${p.name})`,
+        source: 'WhatsMyName Probe',
+        confidence: 'media',
+      });
+    }
+  }
 
   return {
     discoveries,

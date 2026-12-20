@@ -3,6 +3,7 @@ export type EntityType =
   | 'cpf'
   | 'cnpj'
   | 'cep'
+  | 'processo'
   | 'name'
   | 'domain'
   | 'phone'
@@ -13,12 +14,16 @@ export type EntityType =
   | 'metadata'
   | 'breach';
 
+export type ConfidenceLevel = 'alta' | 'media' | 'baixa';
+
 export interface InvestigationNodeData extends Record<string, unknown> {
   label: string;
   value: string;
   type: EntityType;
   subtitle?: string;
   source?: string;
+  confidence?: ConfidenceLevel;
+  fetchedAt?: string;
   avatarUrl?: string;
   investigated?: boolean;
   isMock?: boolean;
@@ -63,6 +68,8 @@ export interface DiscoveredEntity {
   relation: string;
   subtitle?: string;
   source: string;
+  confidence?: ConfidenceLevel;
+  fetchedAt?: string;
   avatarUrl?: string;
   isMock?: boolean;
   details?: Record<string, string | number | boolean | null | undefined>;

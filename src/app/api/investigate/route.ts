@@ -5,8 +5,9 @@ import { investigateCNPJ } from '@/lib/osint/cnpjLookup';
 import { investigateCPF } from '@/lib/osint/cpfLookup';
 import { investigateDomain } from '@/lib/osint/domainLookup';
 import { investigateEmail } from '@/lib/osint/emailLookup';
-import { investigateIP, investigateName } from '@/lib/osint/ipAndNameLookup';
+import { investigateCompany, investigateIP, investigateName } from '@/lib/osint/ipAndNameLookup';
 import { investigatePhone } from '@/lib/osint/phoneLookup';
+import { investigateProcessoCNJ } from '@/lib/osint/processoLookup';
 import { investigateUsername } from '@/lib/osint/usernameLookup';
 import { InvestigateRequest, InvestigateResponse } from '@/lib/types';
 
@@ -62,6 +63,12 @@ export async function POST(req: NextRequest) {
       case 'name':
         result = await investigateName(value);
         break;
+      case 'company':
+        result = await investigateCompany(value);
+        break;
+      case 'processo':
+        result = await investigateProcessoCNJ(value);
+        break;
       default:
         result = {
           discoveries: [],
@@ -71,11 +78,18 @@ export async function POST(req: NextRequest) {
         };
     }
 
+    const now = new Date().toISOString();
+    const stampedDiscoveries = result.discoveries.map((d) => ({
+      ...d,
+      fetchedAt: d.fetchedAt || now,
+      confidence: d.confidence ?? (d.isMock ? 'baixa' : 'alta'),
+    }));
+
     const payload: InvestigateResponse = {
       query: { type, value: value.trim() },
       sourceSummary: result.sourceSummary,
       updatedSourceDetails: result.updatedDetails,
-      discoveries: result.discoveries,
+      discoveries: stampedDiscoveries,
       warnings: result.warnings,
     };
 

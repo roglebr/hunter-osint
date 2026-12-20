@@ -113,6 +113,7 @@ export async function investigateName(rawInput: string): Promise<{
       value: `https://www.google.com/search?q=${encodeURIComponent(`"${name}"`)}`,
       relation: 'Google Dork (Nome exato)',
       source: 'OSINT Pivot',
+      confidence: 'media',
     },
     {
       type: 'social',
@@ -120,6 +121,24 @@ export async function investigateName(rawInput: string): Promise<{
       value: `https://www.jusbrasil.com.br/busca?q=${encodeURIComponent(name)}`,
       relation: 'Busca jurídica pública',
       source: 'OSINT Pivot',
+      confidence: 'media',
+    },
+    {
+      type: 'social',
+      label: `TSE DivulgaCand: ${name}`,
+      value: `https://divulgacandcontas.tse.jus.br/divulga/#/busca`,
+      relation: 'Pivô Eleitoral (TSE)',
+      subtitle: 'Candidaturas e doações eleitorais',
+      source: 'TSE Pivot',
+      confidence: 'media',
+    },
+    {
+      type: 'social',
+      label: `Portal da Transparência: ${name}`,
+      value: `https://portaldatransparencia.gov.br/busca?termo=${encodeURIComponent(name)}`,
+      relation: 'Servidores e Benefícios BR',
+      source: 'Transparência Pivot',
+      confidence: 'media',
     },
   ];
 
@@ -130,13 +149,64 @@ export async function investigateName(rawInput: string): Promise<{
       value: guessedUser,
       relation: 'Username provável',
       source: 'Name Heuristic',
+      confidence: 'baixa',
     });
   }
 
   return {
     discoveries,
-    sourceSummary: ['OSINT Pivots (Google / Jusbrasil)'],
+    sourceSummary: ['OSINT Pivots (Google / Jusbrasil / TSE / Transparência)'],
     updatedDetails: { nomeCompleto: name },
+    warnings: [],
+  };
+}
+
+export async function investigateCompany(rawInput: string): Promise<{
+  discoveries: DiscoveredEntity[];
+  sourceSummary: string[];
+  updatedDetails: Record<string, string | number | boolean | null>;
+  warnings: string[];
+}> {
+  const company = rawInput.trim();
+  const discoveries: DiscoveredEntity[] = [
+    {
+      type: 'social',
+      label: `Buscar CNPJ: ${company}`,
+      value: `https://www.google.com/search?q=${encodeURIComponent(`"${company}" CNPJ`)}`,
+      relation: 'Google Dork (Descobrir CNPJ)',
+      source: 'OSINT Pivot',
+      confidence: 'media',
+    },
+    {
+      type: 'social',
+      label: `Portal da Transparência: ${company}`,
+      value: `https://portaldatransparencia.gov.br/busca?termo=${encodeURIComponent(company)}`,
+      relation: 'Contratos & Sanções BR',
+      source: 'OSINT Pivot',
+      confidence: 'media',
+    },
+    {
+      type: 'social',
+      label: `PNCP Licitações: ${company}`,
+      value: `https://pncp.gov.br/app/contratos?q=${encodeURIComponent(company)}`,
+      relation: 'Contratações Públicas (PNCP)',
+      source: 'OSINT Pivot',
+      confidence: 'media',
+    },
+    {
+      type: 'social',
+      label: `Jusbrasil: ${company}`,
+      value: `https://www.jusbrasil.com.br/busca?q=${encodeURIComponent(company)}`,
+      relation: 'Processos Judiciais',
+      source: 'OSINT Pivot',
+      confidence: 'media',
+    },
+  ];
+
+  return {
+    discoveries,
+    sourceSummary: ['OSINT Pivots Empresariais (Google / Transparência / PNCP / Jusbrasil)'],
+    updatedDetails: { empresa: company },
     warnings: [],
   };
 }

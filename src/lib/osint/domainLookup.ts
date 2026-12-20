@@ -178,8 +178,85 @@ export async function investigateDomain(rawInput: string): Promise<{
       const spf = txts.find((t) => t.toLowerCase().includes('v=spf1'));
       if (spf) updatedDetails.spf = spf.slice(0, 120);
     }
+
+    // DMARC check (_dmarc.domain)
+    const dmarcRes = await fetchWithTimeout(
+      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(`_dmarc.${domain}`)}&type=TXT`,
+      { headers: { Accept: 'application/dns-json' } },
+      3500
+    );
+    if (dmarcRes.ok) {
+      const dmarcJson = (await dmarcRes.json()) as DohResponse;
+      const dmarc = (dmarcJson.Answer ?? []).find((a) => a.data.toLowerCase().includes('v=dmarc1'));
+      if (dmarc) updatedDetails.dmarc = dmarc.data.slice(0, 120);
+    }
   } catch {
     warnings.push('Falha ao consultar DNS DoH.');
+  }
+
+  // 2c. urlscan.io Public Search
+  try {
+    const usRes = await fetchWithTimeout(
+      `https://urlscan.io/api/v1/search/?q=domain:${encodeURIComponent(domain)}&size=2`,
+      {},
+      4500
+    );
+    if (usRes.ok) {
+      const us = (await usRes.json()) as {
+        results?: Array<{
+          task?: { time?: string };
+          page?: { ip?: string; asnname?: string; country?: string };
+          result?: string;
+        }>;
+      };
+      const first = us.results?.[0];
+      if (first?.result) {
+        sourceSummary.push('urlscan.io');
+        const scanId = first.result.split('/').pop();
+        discoveries.push({
+          type: 'social',
+          label: `urlscan.io (${first.page?.asnname || domain})`,
+          value: `https://urlscan.io/result/${scanId}/`,
+          relation: 'Relatório urlscan.io',
+          subtitle: first.page?.ip ? `IP: ${first.page.ip} (${first.page.country || ''})` : undefined,
+          source: 'urlscan.io',
+          confidence: 'alta',
+        });
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  // 2d. Wayback Machine Snapshot
+  try {
+    const wbRes = await fetchWithTimeout(
+      `https://archive.org/wayback/available?url=${encodeURIComponent(domain)}`,
+      {},
+      4000
+    );
+    if (wbRes.ok) {
+      const wb = (await wbRes.json()) as {
+        archived_snapshots?: { closest?: { available?: boolean; url?: string; timestamp?: string } };
+      };
+      const snap = wb.archived_snapshots?.closest;
+      if (snap?.available && snap.url) {
+        sourceSummary.push('Wayback Machine');
+        const ts = snap.timestamp
+          ? `${snap.timestamp.slice(0, 4)}-${snap.timestamp.slice(4, 6)}-${snap.timestamp.slice(6, 8)}`
+          : 'Arquivo';
+        discoveries.push({
+          type: 'social',
+          label: `Wayback Snapshot (${ts})`,
+          value: snap.url,
+          relation: 'Histórico Wayback Machine',
+          source: 'archive.org',
+          confidence: 'alta',
+        });
+      }
+    }
+  } catch {
+    // Non-fatal
   }
 
   // 2b. Certificate Transparency (crt.sh) for subdomains

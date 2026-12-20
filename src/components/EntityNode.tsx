@@ -13,6 +13,7 @@ import {
   MapPin,
   Network,
   Phone,
+  Scale,
   Search,
   Share2,
   ShieldAlert,
@@ -40,6 +41,8 @@ function getIcon(type: EntityType) {
       return Building2;
     case 'cep':
       return MapPin;
+    case 'processo':
+      return Scale;
     case 'name':
       return User;
     case 'domain':
@@ -63,6 +66,8 @@ const EXPANDABLE_TYPES = new Set<EntityType>([
   'domain',
   'cnpj',
   'cep',
+  'company',
+  'processo',
   'email',
   'username',
   'phone',
@@ -102,6 +107,20 @@ function EntityNodeComponent({ id, data, selected }: NodeProps<EntityFlowNode>) 
         </span>
 
         <div className="flex items-center gap-1">
+          {data.confidence && (
+            <span
+              className={`rounded px-1.5 py-0.5 text-[9px] font-mono uppercase ${
+                data.confidence === 'alta'
+                  ? 'bg-emerald-500/15 text-emerald-300'
+                  : data.confidence === 'media'
+                  ? 'bg-amber-500/15 text-amber-300'
+                  : 'bg-zinc-700/60 text-zinc-300'
+              }`}
+              title="Nível de confiança da fonte"
+            >
+              {data.confidence}
+            </span>
+          )}
           {data.isMock && (
             <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-mono text-amber-300">
               DEMO

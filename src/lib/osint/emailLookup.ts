@@ -152,7 +152,36 @@ export async function investigateEmail(rawInput: string): Promise<{
     // Non-fatal
   }
 
-  // 6. XposedOrNot Breach Check (free public endpoint)
+  // 6. Holehe-style public service check (Duolingo)
+  try {
+    const duoRes = await fetchWithTimeout(
+      `https://www.duolingo.com/2017-06-30/users?email=${encodeURIComponent(email)}`,
+      {},
+      3500
+    );
+    if (duoRes.ok) {
+      const duo = (await duoRes.json()) as {
+        users?: Array<{ username?: string; name?: string }>;
+      };
+      const u = duo.users?.[0];
+      if (u?.username) {
+        sourceSummary.push('Holehe (Duolingo)');
+        discoveries.push({
+          type: 'social',
+          label: `Duolingo: @${u.username}`,
+          value: `https://www.duolingo.com/profile/${u.username}`,
+          relation: 'Conta Duolingo vinculada',
+          subtitle: u.name || undefined,
+          source: 'Holehe Check',
+          confidence: 'alta',
+        });
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  // 7. XposedOrNot Breach Check (free public endpoint)
   try {
     const breachRes = await fetchWithTimeout(
       `https://api.xposedornot.com/v1/check-email/${encodeURIComponent(email)}`,

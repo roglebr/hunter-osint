@@ -197,6 +197,8 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
                 type: disc.type,
                 subtitle: disc.subtitle,
                 source: disc.source,
+                confidence: disc.confidence,
+                fetchedAt: disc.fetchedAt,
                 avatarUrl: disc.avatarUrl,
                 isMock: disc.isMock,
                 details: disc.details,
@@ -314,11 +316,21 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     if (!file) return;
 
     try {
+      const buf = await file.arrayBuffer();
+      const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+      const sha256 = Array.from(new Uint8Array(hashBuf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+
       const exifData = await exifr.parse(file, { gps: true });
       const details: Record<string, string | number | boolean | null> = {
         arquivo: file.name,
         tamanhoKB: Math.round(file.size / 1024),
         tipoMime: file.type || 'desconhecido',
+        sha256: sha256.slice(0, 24) + '...',
+        buscaReversaGoogle: 'https://lens.google.com/',
+        buscaReversaYandex: 'https://yandex.com/images/',
+        buscaReversaTinEye: 'https://tineye.com/',
       };
 
       if (exifData) {
@@ -338,13 +350,15 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
         type: 'entity',
         position: { x: 220, y: 220 },
         data: {
-          label: `EXIF: ${file.name}`,
+          label: `Imagem: ${file.name}`,
           value: file.name,
           type: 'metadata',
           subtitle: details.modeloCamera
             ? `${details.fabricante ?? ''} ${details.modeloCamera}`
-            : 'Metadados extraídos localmente',
-          source: 'exifr (Local)',
+            : 'EXIF + Busca Reversa disponíveis',
+          source: 'exifr + SHA-256 (Local)',
+          confidence: 'alta',
+          fetchedAt: new Date().toISOString(),
           details,
         },
       };
@@ -620,6 +634,23 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
               {selectedNode.data.subtitle && (
                 <p className="text-xs text-zinc-400">{selectedNode.data.subtitle}</p>
               )}
+              <div className="flex flex-wrap gap-2 pt-1 text-[10px] font-mono text-zinc-400">
+                {selectedNode.data.source && (
+                  <span className="rounded bg-zinc-800 px-2 py-0.5">
+                    Fonte: {selectedNode.data.source}
+                  </span>
+                )}
+                {selectedNode.data.confidence && (
+                  <span className="rounded bg-zinc-800 px-2 py-0.5 uppercase">
+                    Confiança: {selectedNode.data.confidence}
+                  </span>
+                )}
+                {selectedNode.data.fetchedAt && (
+                  <span className="rounded bg-zinc-800 px-2 py-0.5">
+                    {new Date(selectedNode.data.fetchedAt).toLocaleTimeString('pt-BR')}
+                  </span>
+                )}
+              </div>
             </div>
 
             {selectedNode.data.details &&
