@@ -109,6 +109,12 @@ export default function ConfiguracoesPage() {
       placeholder: 'cx / search engine id',
     },
     {
+      key: 'abuseIpdbKey',
+      label: 'AbuseIPDB (Reputação de IP — score de abuso)',
+      hint: 'Chave gratuita em abuseipdb.com → Account → API (plano free)',
+      placeholder: 'abuseipdb-key',
+    },
+    {
       key: 'shodanKey',
       label: 'Shodan (Portas e Serviços de IPs)',
       hint: 'Chave em account.shodan.io',
