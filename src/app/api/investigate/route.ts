@@ -10,7 +10,6 @@ import {
 import { investigateCEP } from '@/lib/osint/cepLookup';
 import { investigateCNPJ } from '@/lib/osint/cnpjLookup';
 import { investigateCPF } from '@/lib/osint/cpfLookup';
-import { investigateCrypto } from '@/lib/osint/cryptoLookup';
 import { investigateDomain } from '@/lib/osint/domainLookup';
 import { investigateEmail } from '@/lib/osint/emailLookup';
 import {
@@ -23,6 +22,7 @@ import { investigatePlaca } from '@/lib/osint/placaLookup';
 import { investigatePix } from '@/lib/osint/pixLookup';
 import { investigateProcessoCNJ } from '@/lib/osint/processoLookup';
 import { investigateUsername } from '@/lib/osint/usernameLookup';
+import { investigateTexto } from '@/lib/osint/iocParser';
 import { ConfidenceLevel, InvestigateRequest, InvestigateResponse } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
@@ -98,14 +98,14 @@ export async function POST(req: NextRequest) {
       case 'processo':
         result = await investigateProcessoCNJ(value, apiKeys);
         break;
-      case 'crypto':
-        result = await investigateCrypto(value);
-        break;
       case 'placa':
         result = await investigatePlaca(value, apiKeys);
         break;
       case 'pix':
         result = await investigatePix(value, apiKeys);
+        break;
+      case 'texto':
+        result = await investigateTexto(value);
         break;
       default:
         result = {
