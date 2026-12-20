@@ -10,6 +10,7 @@ import {
   Globe,
   Loader2,
   Mail,
+  MapPin,
   Network,
   Phone,
   Search,
@@ -37,6 +38,8 @@ function getIcon(type: EntityType) {
     case 'cnpj':
     case 'company':
       return Building2;
+    case 'cep':
+      return MapPin;
     case 'name':
       return User;
     case 'domain':
@@ -59,6 +62,7 @@ function getIcon(type: EntityType) {
 const EXPANDABLE_TYPES = new Set<EntityType>([
   'domain',
   'cnpj',
+  'cep',
   'email',
   'username',
   'phone',

@@ -46,6 +46,17 @@ export const ENTITY_CONFIG: Record<EntityType, EntityMeta> = {
     badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
     placeholder: 'ex: 00.000.000/0001-91',
   },
+  cep: {
+    type: 'cep',
+    label: 'CEP / Endereço',
+    labelEn: 'ZIP / CEP',
+    color: '#84cc16',
+    borderClass: 'border-lime-500/50',
+    bgClass: 'bg-lime-500/10',
+    textClass: 'text-lime-400',
+    badgeClass: 'bg-lime-500/20 text-lime-300 border-lime-500/30',
+    placeholder: 'ex: 01310-100',
+  },
   name: {
     type: 'name',
     label: 'Nome',
@@ -151,8 +162,10 @@ export const STARTER_TYPES: EntityType[] = [
   'email',
   'cpf',
   'cnpj',
+  'cep',
   'name',
   'domain',
   'phone',
   'username',
+  'ip',
 ];

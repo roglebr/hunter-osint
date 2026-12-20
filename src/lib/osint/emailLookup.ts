@@ -124,7 +124,35 @@ export async function investigateEmail(rawInput: string): Promise<{
     // No gravatar profile is normal
   }
 
-  // 5. XposedOrNot Breach Check (free public endpoint)
+  // 5. GitHub Public User Search by Email
+  try {
+    const ghRes = await fetchWithTimeout(
+      `https://api.github.com/search/users?q=${encodeURIComponent(email)}+in:email`,
+      {},
+      4000
+    );
+    if (ghRes.ok) {
+      const gh = (await ghRes.json()) as {
+        items?: Array<{ login: string; html_url: string; avatar_url?: string }>;
+      };
+      const match = gh.items?.[0];
+      if (match) {
+        sourceSummary.push('GitHub Email Search');
+        discoveries.push({
+          type: 'social',
+          label: `GitHub: @${match.login}`,
+          value: match.html_url,
+          relation: 'Conta GitHub vinculada',
+          avatarUrl: match.avatar_url,
+          source: 'GitHub API',
+        });
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  // 6. XposedOrNot Breach Check (free public endpoint)
   try {
     const breachRes = await fetchWithTimeout(
       `https://api.xposedornot.com/v1/check-email/${encodeURIComponent(email)}`,
@@ -153,6 +181,15 @@ export async function investigateEmail(rawInput: string): Promise<{
   } catch {
     // Optional public breach check
   }
+
+  // 7. Google Dork Pivot
+  discoveries.push({
+    type: 'social',
+    label: `Google Dork: "${email}"`,
+    value: `https://www.google.com/search?q=${encodeURIComponent(`"${email}"`)}`,
+    relation: 'Busca exata na Web',
+    source: 'OSINT Pivot',
+  });
 
   return { discoveries, sourceSummary, updatedDetails, warnings };
 }

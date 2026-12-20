@@ -120,13 +120,19 @@ export async function investigateDomain(rawInput: string): Promise<{
     warnings.push('RDAP indisponível ou atingiu timeout.');
   }
 
-  // 2. DNS over HTTPS (A & MX records)
+  // 2. DNS over HTTPS (A, MX, TXT & NS records)
   try {
-    const [aRes, mxRes] = await Promise.all([
+    const [aRes, mxRes, txtRes, nsRes] = await Promise.all([
       fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=A`, {
         headers: { Accept: 'application/dns-json' },
       }),
       fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=MX`, {
+        headers: { Accept: 'application/dns-json' },
+      }),
+      fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=TXT`, {
+        headers: { Accept: 'application/dns-json' },
+      }),
+      fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=NS`, {
         headers: { Accept: 'application/dns-json' },
       }),
     ]);
@@ -157,8 +163,61 @@ export async function investigateDomain(rawInput: string): Promise<{
         updatedDetails.mx = mxHosts.slice(0, 2).join(' | ');
       }
     }
+
+    if (nsRes.ok) {
+      const nsJson = (await nsRes.json()) as DohResponse;
+      const nsHosts = (nsJson.Answer ?? []).filter((a) => a.type === 2).map((a) => a.data);
+      if (nsHosts.length) {
+        updatedDetails.nameservers = nsHosts.slice(0, 3).join(', ');
+      }
+    }
+
+    if (txtRes.ok) {
+      const txtJson = (await txtRes.json()) as DohResponse;
+      const txts = (txtJson.Answer ?? []).filter((a) => a.type === 16).map((a) => a.data);
+      const spf = txts.find((t) => t.toLowerCase().includes('v=spf1'));
+      if (spf) updatedDetails.spf = spf.slice(0, 120);
+    }
   } catch {
     warnings.push('Falha ao consultar DNS DoH.');
+  }
+
+  // 2b. Certificate Transparency (crt.sh) for subdomains
+  try {
+    const crtRes = await fetchWithTimeout(
+      `https://crt.sh/?q=%25.${encodeURIComponent(domain)}&output=json`,
+      {},
+      4500
+    );
+    if (crtRes.ok) {
+      const certs = (await crtRes.json()) as Array<{ name_value?: string }>;
+      const subs = new Set<string>();
+      for (const c of certs.slice(0, 40)) {
+        for (const line of (c.name_value || '').split('\n')) {
+          const clean = line.trim().toLowerCase().replace(/^\*\./, '');
+          if (clean && clean !== domain && clean.endsWith(`.${domain}`)) {
+            subs.add(clean);
+          }
+          if (subs.size >= 4) break;
+        }
+        if (subs.size >= 4) break;
+      }
+      if (subs.size > 0) {
+        sourceSummary.push('crt.sh SSL');
+        updatedDetails.subdominios = Array.from(subs).join(', ');
+        for (const sub of subs) {
+          discoveries.push({
+            type: 'domain',
+            label: sub,
+            value: sub,
+            relation: 'Subdomínio (SSL)',
+            source: 'crt.sh',
+          });
+        }
+      }
+    }
+  } catch {
+    // crt.sh can be slow/busy; non-fatal
   }
 
   // 3. HTML Metadata & Exposed Contacts Scrape
@@ -199,6 +258,33 @@ export async function investigateDomain(rawInput: string): Promise<{
           source: 'HTML Metadata',
           details: { url },
         });
+      }
+
+      // Extract exposed CNPJ in footer/HTML
+      const cnpjMatches = html.match(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g) ?? [];
+      for (const cnpj of Array.from(new Set(cnpjMatches)).slice(0, 2)) {
+        discoveries.push({
+          type: 'cnpj',
+          label: cnpj,
+          value: cnpj,
+          relation: 'CNPJ citado no site',
+          source: 'HTML Metadata',
+        });
+      }
+
+      // Extract WhatsApp wa.me links
+      const waMatches = html.match(/https?:\/\/(?:wa\.me|api\.whatsapp\.com\/send\?phone=)\/?(\d{10,15})/gi) ?? [];
+      for (const wa of Array.from(new Set(waMatches)).slice(0, 2)) {
+        const digits = wa.replace(/\D/g, '');
+        if (digits.length >= 10) {
+          discoveries.push({
+            type: 'phone',
+            label: `+${digits}`,
+            value: `+${digits}`,
+            relation: 'WhatsApp no site',
+            source: 'HTML Metadata',
+          });
+        }
       }
     }
   } catch {

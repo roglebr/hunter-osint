@@ -103,11 +103,71 @@ export async function investigateUsername(rawInput: string): Promise<{
     // Non-fatal
   }
 
+  // 2b. Keybase Public Lookup (verified proofs)
+  try {
+    const kbRes = await fetchWithTimeout(
+      `https://keybase.io/_/api/1.0/user/lookup.json?usernames=${encodeURIComponent(username)}`,
+      {},
+      4000
+    );
+    if (kbRes.ok) {
+      const kb = (await kbRes.json()) as {
+        them?: Array<{
+          basics?: { username?: string };
+          profile?: { full_name?: string; location?: string };
+          proofs_summary?: { all?: Array<{ proof_type?: string; service_url?: string }> };
+        }>;
+      };
+      const person = kb.them?.[0];
+      if (person?.basics?.username) {
+        sourceSummary.push('Keybase');
+        discoveries.push({
+          type: 'social',
+          label: `Keybase: ${person.basics.username}`,
+          value: `https://keybase.io/${person.basics.username}`,
+          relation: 'Perfil Keybase',
+          subtitle: person.profile?.full_name || person.profile?.location || undefined,
+          source: 'Keybase API',
+        });
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  // 2c. HackerNews Firebase API
+  try {
+    const hnRes = await fetchWithTimeout(
+      `https://hacker-news.firebaseio.com/v0/user/${encodeURIComponent(username)}.json`,
+      {},
+      3500
+    );
+    if (hnRes.ok) {
+      const hn = (await hnRes.json()) as { id?: string; karma?: number } | null;
+      if (hn?.id) {
+        sourceSummary.push('HackerNews');
+        discoveries.push({
+          type: 'social',
+          label: `HackerNews: ${hn.id}`,
+          value: `https://news.ycombinator.com/user?id=${hn.id}`,
+          relation: 'Perfil HackerNews',
+          subtitle: `Karma: ${hn.karma ?? 0}`,
+          source: 'HN API',
+        });
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
   // 3. Lightweight Sherlock-style existence probes
   const platforms = [
     { name: 'Dev.to', url: `https://dev.to/${encodeURIComponent(username)}` },
     { name: 'GitLab', url: `https://gitlab.com/${encodeURIComponent(username)}` },
     { name: 'Linktree', url: `https://linktr.ee/${encodeURIComponent(username)}` },
+    { name: 'Telegram', url: `https://t.me/${encodeURIComponent(username)}` },
+    { name: 'PyPI', url: `https://pypi.org/user/${encodeURIComponent(username)}/` },
+    { name: 'npm', url: `https://www.npmjs.com/~${encodeURIComponent(username)}` },
   ];
 
   await Promise.all(

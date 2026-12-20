@@ -64,6 +64,35 @@ export async function investigateIP(rawInput: string): Promise<{
     warnings.push('Falha ao consultar geolocalização de IP.');
   }
 
+  // Reverse DNS (PTR) for IPv4 via Cloudflare DoH
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+    try {
+      const rev = ip.split('.').reverse().join('.') + '.in-addr.arpa';
+      const ptrRes = await fetchWithTimeout(
+        `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(rev)}&type=PTR`,
+        { headers: { Accept: 'application/dns-json' } },
+        4000
+      );
+      if (ptrRes.ok) {
+        const ptrJson = (await ptrRes.json()) as { Answer?: Array<{ type: number; data: string }> };
+        const host = ptrJson.Answer?.find((a) => a.type === 12)?.data?.replace(/\.$/, '');
+        if (host) {
+          sourceSummary.push('Cloudflare Reverse DNS');
+          updatedDetails.ptrHostname = host;
+          discoveries.push({
+            type: 'domain',
+            label: host,
+            value: host,
+            relation: 'Reverse DNS (PTR)',
+            source: 'DNS PTR',
+          });
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
   return { discoveries, sourceSummary, updatedDetails, warnings };
 }
 

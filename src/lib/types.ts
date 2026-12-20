@@ -2,6 +2,7 @@ export type EntityType =
   | 'email'
   | 'cpf'
   | 'cnpj'
+  | 'cep'
   | 'name'
   | 'domain'
   | 'phone'

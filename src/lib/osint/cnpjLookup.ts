@@ -100,6 +100,18 @@ export async function investigateCNPJ(rawInput: string): Promise<{
       });
     }
 
+    if (data.cep && onlyDigits(data.cep).length === 8) {
+      const cepFmt = onlyDigits(data.cep).replace(/^(\d{5})(\d{3})$/, '$1-$2');
+      discoveries.push({
+        type: 'cep',
+        label: cepFmt,
+        value: cepFmt,
+        relation: 'CEP da Sede',
+        subtitle: [data.municipio, data.uf].filter(Boolean).join('/'),
+        source: 'BrasilAPI',
+      });
+    }
+
     for (const socio of (data.qsa ?? []).slice(0, 6)) {
       if (socio.nome_socio?.trim()) {
         discoveries.push({

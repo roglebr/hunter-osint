@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth';
+import { investigateCEP } from '@/lib/osint/cepLookup';
 import { investigateCNPJ } from '@/lib/osint/cnpjLookup';
 import { investigateCPF } from '@/lib/osint/cpfLookup';
 import { investigateDomain } from '@/lib/osint/domainLookup';
@@ -39,6 +40,9 @@ export async function POST(req: NextRequest) {
         break;
       case 'cnpj':
         result = await investigateCNPJ(value);
+        break;
+      case 'cep':
+        result = await investigateCEP(value);
         break;
       case 'email':
         result = await investigateEmail(value);
