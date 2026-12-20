@@ -47,13 +47,17 @@ export function getCachedInvestigation(key: string): InvestigateResponse | null 
   return { ...entry.data, cached: true };
 }
 
-export function setCachedInvestigation(key: string, data: InvestigateResponse): void {
+export function setCachedInvestigation(
+  key: string,
+  data: InvestigateResponse,
+  ttlMs: number = CACHE_TTL_MS
+): void {
   if (cacheMap.size > 500) {
     const firstKey = cacheMap.keys().next().value;
     if (firstKey) cacheMap.delete(firstKey);
   }
   cacheMap.set(key, {
-    expiresAt: Date.now() + CACHE_TTL_MS,
+    expiresAt: Date.now() + ttlMs,
     data,
   });
 }

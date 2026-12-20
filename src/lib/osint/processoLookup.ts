@@ -1,5 +1,5 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
-import { fetchWithTimeout, onlyDigits } from './utils';
+import { fetchWithRetry, onlyDigits } from './utils';
 
 const TRIBUNAL_MAP: Record<string, string> = {
   '8.26': 'tjsp',
@@ -55,6 +55,12 @@ export async function investigateProcessoCNJ(
     };
   }
 
+  // Dígito verificador CNJ (Res. CNJ 65/2008): DD = 98 - ((base + '00') mod 97),
+  // onde base = NNNNNNN AAAA J TR OOOO (18 dígitos sem o DD).
+  const base = digits.slice(0, 7) + digits.slice(9);
+  const expectedDD = String(98 - Number(BigInt(`${base}00`) % BigInt(97))).padStart(2, '0');
+  const ddValido = digits.slice(7, 9) === expectedDD;
+
   const formatted = digits.replace(
     /^(\d{7})(\d{2})(\d{4})(\d{1})(\d{2})(\d{4})$/,
     '$1-$2.$3.$4.$5.$6'
@@ -67,9 +73,16 @@ export async function investigateProcessoCNJ(
 
   const updatedDetails: Record<string, string | number | boolean | null> = {
     cnj: formatted,
+    digitoVerificadorValido: ddValido,
     ano,
     tribunal: tribunalAlias ? tribunalAlias.toUpperCase() : `Ramo ${j} / TR ${tr}`,
   };
+
+  if (!ddValido) {
+    warnings.push(
+      `Dígito verificador CNJ inválido (esperado ${expectedDD}); confira o número antes de confiar no resultado.`
+    );
+  }
 
   const apiKey = apiKeys?.datajudKey?.trim() || process.env.DATAJUD_API_KEY;
 
@@ -77,7 +90,7 @@ export async function investigateProcessoCNJ(
     warnings.push('DataJud/CNJ: configure a chave em Configurações.');
   } else if (tribunalAlias) {
     try {
-      const res = await fetchWithTimeout(
+      const res = await fetchWithRetry(
         `https://api-publica.datajud.cnj.jus.br/api_publica_${tribunalAlias}/_search`,
         {
           method: 'POST',
@@ -90,8 +103,11 @@ export async function investigateProcessoCNJ(
             size: 1,
           }),
         },
-        6000
+        { timeoutMs: 6000, retries: 2 }
       );
+      if (!res.ok) {
+        warnings.push(`DataJud retornou status ${res.status} (chave ou limite).`);
+      }
 
       if (res.ok) {
         const json = (await res.json()) as {

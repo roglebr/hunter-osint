@@ -1,5 +1,5 @@
 import { DiscoveredEntity } from '../types';
-import { fetchWithTimeout } from './utils';
+import { fetchWithRetry, fetchWithTimeout } from './utils';
 
 interface WmnSite {
   name: string;
@@ -18,7 +18,7 @@ async function getWhatsMyNameSites(): Promise<WmnSite[]> {
     return wmnCache.sites;
   }
   try {
-    const res = await fetchWithTimeout(WMN_URL, {}, 4500);
+    const res = await fetchWithRetry(WMN_URL, {}, { timeoutMs: 6000, retries: 2 });
     if (res.ok) {
       const json = (await res.json()) as { sites?: WmnSite[] };
       const filtered = (json.sites ?? []).filter(
@@ -95,13 +95,18 @@ export async function investigateUsername(rawInput: string): Promise<{
     };
   }
 
+  const wmnSitesPromise = getWhatsMyNameSites();
+
   // 1. GitHub Public API
   try {
-    const ghRes = await fetchWithTimeout(
+    const ghRes = await fetchWithRetry(
       `https://api.github.com/users/${encodeURIComponent(username)}`,
       {},
-      4000
+      { timeoutMs: 4000, retries: 2 }
     );
+    if (!ghRes.ok && ghRes.status !== 404) {
+      warnings.push(`GitHub API indisponível (HTTP ${ghRes.status}).`);
+    }
     if (ghRes.ok) {
       const gh = (await ghRes.json()) as {
         name?: string;
@@ -265,7 +270,7 @@ export async function investigateUsername(rawInput: string): Promise<{
   ]);
 
   // 3. WhatsMyName Official Dataset (bounded concurrency = 15, timeout = 2200ms)
-  const wmnSites = await getWhatsMyNameSites();
+  const wmnSites = await wmnSitesPromise;
   const foundWmn: Array<{ name: string; url: string }> = [];
 
   await runWithConcurrency(wmnSites, 15, async (site) => {

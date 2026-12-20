@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { DiscoveredEntity, UserApiKeys } from '../types';
-import { fetchWithTimeout } from './utils';
+import { fetchJson, fetchWithRetry } from './utils';
 
 const FREE_PROVIDERS = new Set([
   'gmail.com',
@@ -31,12 +31,12 @@ export async function investigateEmail(
   const sourceSummary: string[] = [];
   const warnings: string[] = [];
 
-  if (!email.includes('@')) {
+  if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email)) {
     return {
       discoveries: [],
       sourceSummary: [],
       updatedDetails: { email },
-      warnings: ['E-mail inválido.'],
+      warnings: ['E-mail inválido. Informe algo como nome@empresa.com.br'],
     };
   }
 
@@ -69,26 +69,43 @@ export async function investigateEmail(
     });
   }
 
-  // 3. MX Check via Cloudflare DoH
-  try {
-    const mxRes = await fetchWithTimeout(
-      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=MX`,
-      { headers: { Accept: 'application/dns-json' } }
+  // Fontes independentes em paralelo.
+  const tasks: Array<Promise<void>> = [];
+  tasks.push(
+    (async () => {
+  // 3. MX Check via Cloudflare DoH, fallback Google DoH
+  const mxCloudflare = await fetchJson<{ Answer?: Array<{ data: string }> }>(
+    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=MX`,
+    { headers: { Accept: 'application/dns-json' } },
+    { timeoutMs: 4500, retries: 2 }
+  );
+  if (mxCloudflare.ok && mxCloudflare.data) {
+    updatedDetails.mxValido = Boolean(mxCloudflare.data.Answer?.length);
+    sourceSummary.push('Cloudflare DNS (MX)');
+  } else {
+    const mxGoogle = await fetchJson<{ Answer?: Array<{ data: string }> }>(
+      `https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`,
+      { headers: { Accept: 'application/dns-json' } },
+      { timeoutMs: 4500, retries: 2 }
     );
-    if (mxRes.ok) {
-      const mxJson = (await mxRes.json()) as { Answer?: Array<{ data: string }> };
-      const hasMx = Boolean(mxJson.Answer?.length);
-      updatedDetails.mxValido = hasMx;
-      sourceSummary.push('Cloudflare DNS (MX)');
+    if (mxGoogle.ok && mxGoogle.data) {
+      updatedDetails.mxValido = Boolean(mxGoogle.data.Answer?.length);
+      sourceSummary.push('Google DNS (MX fallback)');
+    } else {
+      warnings.push(
+        `Não foi possível validar MX (Cloudflare: ${mxCloudflare.error}; Google: ${mxGoogle.error}).`
+      );
     }
-  } catch {
-    warnings.push('Não foi possível validar MX do domínio.');
   }
+    })()
+  );
 
+  tasks.push(
+    (async () => {
   // 4. Gravatar Lookup
   try {
     const hash = crypto.createHash('md5').update(email).digest('hex');
-    const gravRes = await fetchWithTimeout(`https://en.gravatar.com/${hash}.json`, {}, 4000);
+    const gravRes = await fetchWithRetry(`https://en.gravatar.com/${hash}.json`, {}, { timeoutMs: 4000, retries: 2 });
     if (gravRes.ok) {
       const grav = (await gravRes.json()) as {
         entry?: Array<{
@@ -126,14 +143,21 @@ export async function investigateEmail(
   } catch {
     // No gravatar profile is normal
   }
+    })()
+  );
 
+  tasks.push(
+    (async () => {
   // 5. GitHub Public User Search by Email
   try {
-    const ghRes = await fetchWithTimeout(
+    const ghRes = await fetchWithRetry(
       `https://api.github.com/search/users?q=${encodeURIComponent(email)}+in:email`,
       {},
-      4000
+      { timeoutMs: 4000, retries: 2 }
     );
+    if (!ghRes.ok && ghRes.status !== 422) {
+      warnings.push(`GitHub Email Search indisponível (HTTP ${ghRes.status}).`);
+    }
     if (ghRes.ok) {
       const gh = (await ghRes.json()) as {
         items?: Array<{ login: string; html_url: string; avatar_url?: string }>;
@@ -154,13 +178,17 @@ export async function investigateEmail(
   } catch {
     // Non-fatal
   }
+    })()
+  );
 
+  tasks.push(
+    (async () => {
   // 6. Holehe-style public service check (Duolingo)
   try {
-    const duoRes = await fetchWithTimeout(
+    const duoRes = await fetchWithRetry(
       `https://www.duolingo.com/2017-06-30/users?email=${encodeURIComponent(email)}`,
       {},
-      3500
+      { timeoutMs: 3500, retries: 2 }
     );
     if (duoRes.ok) {
       const duo = (await duoRes.json()) as {
@@ -183,15 +211,22 @@ export async function investigateEmail(
   } catch {
     // Non-fatal
   }
+    })()
+  );
 
+  tasks.push(
+    (async () => {
   // 7. Fase 2: Have I Been Pwned (se chave configurada - sem senhas, apenas nomes de vazamentos)
   if (apiKeys?.hibpKey?.trim()) {
     try {
-      const hibpRes = await fetchWithTimeout(
+      const hibpRes = await fetchWithRetry(
         `https://haveibeenpwned.com/api/v3/breachedaccount/${encodeURIComponent(email)}?truncateResponse=false`,
         { headers: { 'hibp-api-key': apiKeys.hibpKey.trim() } },
-        4500
+        { timeoutMs: 4500, retries: 2 }
       );
+      if (!hibpRes.ok && hibpRes.status !== 404) {
+        warnings.push(`HIBP retornou status ${hibpRes.status}.`);
+      }
       if (hibpRes.ok) {
         const list = (await hibpRes.json()) as Array<{ Name: string; BreachDate?: string }>;
         sourceSummary.push('Have I Been Pwned');
@@ -213,14 +248,21 @@ export async function investigateEmail(
   } else {
     warnings.push('HIBP: configure a chave em Configurações.');
   }
+    })()
+  );
 
+  tasks.push(
+    (async () => {
   // 8. XposedOrNot Breach Check (free public endpoint)
   try {
-    const breachRes = await fetchWithTimeout(
+    const breachRes = await fetchWithRetry(
       `https://api.xposedornot.com/v1/check-email/${encodeURIComponent(email)}`,
       {},
-      4500
+      { timeoutMs: 4500, retries: 2 }
     );
+    if (!breachRes.ok && breachRes.status !== 404) {
+      warnings.push(`XposedOrNot indisponível (HTTP ${breachRes.status}).`);
+    }
     if (breachRes.ok) {
       const breachJson = (await breachRes.json()) as { breaches?: string[][] };
       const breaches = breachJson.breaches?.[0] ?? [];
@@ -241,8 +283,12 @@ export async function investigateEmail(
       }
     }
   } catch {
-    // Optional public breach check
+    warnings.push('XposedOrNot indisponível ou atingiu timeout.');
   }
+    })()
+  );
+
+  await Promise.allSettled(tasks);
 
   // 7. Google Dork Pivot
   discoveries.push({

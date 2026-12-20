@@ -1,5 +1,5 @@
 import { DiscoveredEntity } from '../types';
-import { fetchWithTimeout, onlyDigits } from './utils';
+import { fetchJson, onlyDigits } from './utils';
 
 interface BrasilApiCepV2 {
   cep: string;
@@ -51,85 +51,79 @@ export async function investigateCEP(rawInput: string): Promise<{
   }
 
   let found = false;
+  const sourceErrors: string[] = [];
 
-  // 1. BrasilAPI CEP v2 (includes coordinates when available)
-  try {
-    const res = await fetchWithTimeout(
-      `https://brasilapi.com.br/api/cep/v2/${digits}`,
-      {},
-      5000
-    );
-    if (res.ok) {
-      const data = (await res.json()) as BrasilApiCepV2;
+  // BrasilAPI e ViaCEP em paralelo; ViaCEP enriquece com DDD.
+  const [brasil, via] = await Promise.all([
+    fetchJson<BrasilApiCepV2>(`https://brasilapi.com.br/api/cep/v2/${digits}`, {}, { timeoutMs: 5000, retries: 2 }),
+    fetchJson<ViaCepResp>(`https://viacep.com.br/ws/${digits}/json/`, {}, { timeoutMs: 4500, retries: 2 }),
+  ]);
+
+  if (brasil.ok && brasil.data?.city) {
+    const data = brasil.data;
+    found = true;
+    sourceSummary.push('BrasilAPI CEP v2');
+    updatedDetails.logradouro = data.street ?? null;
+    updatedDetails.bairro = data.neighborhood ?? null;
+    updatedDetails.cidadeUf = `${data.city}/${data.state}`;
+    const lat = data.location?.coordinates?.latitude;
+    const lng = data.location?.coordinates?.longitude;
+    if (lat && lng) updatedDetails.coordenadas = `${lat}, ${lng}`;
+    discoveries.push({
+      type: 'metadata',
+      label: data.street
+        ? `${data.street}, ${data.neighborhood || ''}`.replace(/,\s*$/, '')
+        : `${data.city}/${data.state}`,
+      value: `${data.street || 'Centro'} - ${data.neighborhood || ''} - ${data.city}/${data.state}`,
+      relation: 'Endereço Completo',
+      subtitle: `CEP ${formatted}${lat && lng ? ` • GPS ${lat}, ${lng}` : ''}`,
+      source: 'BrasilAPI CEP v2',
+      details: updatedDetails,
+    });
+    if (lat && lng) {
+      discoveries.push({
+        type: 'social',
+        label: `Ver no Mapa (${data.city}/${data.state})`,
+        value: `https://www.google.com/maps?q=${lat},${lng}`,
+        relation: 'Localização no Google Maps',
+        source: 'BrasilAPI CEP v2',
+      });
+    }
+  } else if (brasil.status !== 404) {
+    sourceErrors.push(`BrasilAPI CEP (${brasil.error})`);
+  }
+
+  if (via.ok && via.data && !via.data.erro && via.data.localidade) {
+    const v = via.data;
+    sourceSummary.push('ViaCEP');
+    if (v.ddd) updatedDetails.ddd = v.ddd;
+    if (!found) {
       found = true;
-      sourceSummary.push('BrasilAPI CEP v2');
-      updatedDetails.logradouro = data.street ?? null;
-      updatedDetails.bairro = data.neighborhood ?? null;
-      updatedDetails.cidadeUf = `${data.city}/${data.state}`;
-      const lat = data.location?.coordinates?.latitude;
-      const lng = data.location?.coordinates?.longitude;
-      if (lat && lng) updatedDetails.coordenadas = `${lat}, ${lng}`;
-
+      updatedDetails.logradouro = v.logradouro ?? null;
+      updatedDetails.bairro = v.bairro ?? null;
+      updatedDetails.cidadeUf = `${v.localidade}/${v.uf}`;
       discoveries.push({
         type: 'metadata',
-        label: data.street
-          ? `${data.street}, ${data.neighborhood || ''}`.replace(/,\s*$/, '')
-          : `${data.city}/${data.state}`,
-        value: `${data.street || 'Centro'} - ${data.neighborhood || ''} - ${data.city}/${data.state}`,
-        relation: 'Endereço Completo',
-        subtitle: `CEP ${formatted}${lat && lng ? ` • GPS ${lat}, ${lng}` : ''}`,
-        source: 'BrasilAPI CEP v2',
-        details: updatedDetails,
+        label: v.logradouro || `${v.localidade}/${v.uf}`,
+        value: `${v.logradouro || ''} - ${v.bairro || ''} - ${v.localidade}/${v.uf}`,
+        relation: 'Endereço (ViaCEP)',
+        subtitle: `DDD ${v.ddd || '--'}`,
+        source: 'ViaCEP',
       });
-
-      if (lat && lng) {
-        discoveries.push({
-          type: 'social',
-          label: `Ver no Mapa (${data.city}/${data.state})`,
-          value: `https://www.google.com/maps?q=${lat},${lng}`,
-          relation: 'Localização no Google Maps',
-          source: 'BrasilAPI CEP v2',
-        });
-      }
     }
-  } catch {
-    // Fallback to ViaCEP
+  } else if (!via.ok) {
+    sourceErrors.push(`ViaCEP (${via.error})`);
   }
 
-  // 2. ViaCEP fallback / DDD enrichment
-  try {
-    const viaRes = await fetchWithTimeout(
-      `https://viacep.com.br/ws/${digits}/json/`,
-      {},
-      4500
-    );
-    if (viaRes.ok) {
-      const via = (await viaRes.json()) as ViaCepResp;
-      if (!via.erro && via.localidade) {
-        sourceSummary.push('ViaCEP');
-        if (via.ddd) updatedDetails.ddd = via.ddd;
-        if (!found) {
-          found = true;
-          updatedDetails.logradouro = via.logradouro ?? null;
-          updatedDetails.bairro = via.bairro ?? null;
-          updatedDetails.cidadeUf = `${via.localidade}/${via.uf}`;
-          discoveries.push({
-            type: 'metadata',
-            label: via.logradouro || `${via.localidade}/${via.uf}`,
-            value: `${via.logradouro || ''} - ${via.bairro || ''} - ${via.localidade}/${via.uf}`,
-            relation: 'Endereço (ViaCEP)',
-            subtitle: `DDD ${via.ddd || '--'}`,
-            source: 'ViaCEP',
-          });
-        }
-      }
-    }
-  } catch {
-    // Non-fatal
-  }
 
   if (!found) {
-    warnings.push('CEP não encontrado nas bases BrasilAPI/ViaCEP.');
+    warnings.push(
+      sourceErrors.length
+        ? `CEP não confirmado: fontes indisponíveis (${sourceErrors.join('; ')}). Tente novamente.`
+        : 'CEP não encontrado nas bases BrasilAPI/ViaCEP.'
+    );
+  } else if (sourceErrors.length) {
+    warnings.push(`Fonte complementar indisponível: ${sourceErrors.join('; ')}.`);
   }
 
   return { discoveries, sourceSummary, updatedDetails, warnings };

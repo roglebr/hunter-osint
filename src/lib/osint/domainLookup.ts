@@ -1,5 +1,5 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
-import { fetchWithTimeout, formatCNPJ, formatCPF, normalizeDomain, onlyDigits } from './utils';
+import { fetchJson, fetchWithRetry, formatCNPJ, formatCPF, normalizeDomain, onlyDigits } from './utils';
 
 interface RdapResponse {
   ldhName?: string;
@@ -44,16 +44,24 @@ export async function investigateDomain(
     };
   }
 
+  // Fontes independentes em paralelo: uma fonte lenta não empilha timeout nas outras.
+  const tasks: Array<Promise<void>> = [];
+  tasks.push(
+    (async () => {
   // 1. RDAP Lookup (Registro.br for .br domains, rdap.org for others)
   try {
     const rdapUrl = domain.endsWith('.br')
       ? `https://rdap.registro.br/domain/${encodeURIComponent(domain)}`
       : `https://rdap.org/domain/${encodeURIComponent(domain)}`;
-    const res = await fetchWithTimeout(rdapUrl, {
-      headers: { Accept: 'application/rdap+json, application/json' },
-    });
-    if (res.ok) {
-      const rdap = (await res.json()) as RdapResponse;
+    const rdapResult = await fetchJson<RdapResponse>(
+      rdapUrl,
+      { headers: { Accept: 'application/rdap+json, application/json' } },
+      { timeoutMs: 6000, retries: 3 }
+    );
+    if (!rdapResult.ok || !rdapResult.data) {
+      warnings.push(`RDAP indisponível (${rdapResult.error ?? 'sem dados'}).`);
+    } else {
+      const rdap = rdapResult.data;
       sourceSummary.push(domain.endsWith('.br') ? 'RDAP Registro.br' : 'RDAP.org');
 
       const regDate = rdap.events?.find((e) => e.eventAction === 'registration')?.eventDate;
@@ -122,28 +130,20 @@ export async function investigateDomain(
   } catch {
     warnings.push('RDAP indisponível ou atingiu timeout.');
   }
+    })()
+  );
 
+  tasks.push(
+    (async () => {
   // 2. DNS over HTTPS (A, AAAA, CNAME, MX, TXT/SPF, DMARC & NS records)
   try {
     const [aRes, aaaaRes, cnameRes, mxRes, txtRes, nsRes] = await Promise.all([
-      fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=A`, {
-        headers: { Accept: 'application/dns-json' },
-      }),
-      fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=AAAA`, {
-        headers: { Accept: 'application/dns-json' },
-      }),
-      fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=CNAME`, {
-        headers: { Accept: 'application/dns-json' },
-      }),
-      fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=MX`, {
-        headers: { Accept: 'application/dns-json' },
-      }),
-      fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=TXT`, {
-        headers: { Accept: 'application/dns-json' },
-      }),
-      fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=NS`, {
-        headers: { Accept: 'application/dns-json' },
-      }),
+      fetchWithRetry(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=A`, { headers: { Accept: 'application/dns-json' } }, { timeoutMs: 4500, retries: 2 }),
+      fetchWithRetry(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=AAAA`, { headers: { Accept: 'application/dns-json' } }, { timeoutMs: 4500, retries: 2 }),
+      fetchWithRetry(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=CNAME`, { headers: { Accept: 'application/dns-json' } }, { timeoutMs: 4500, retries: 2 }),
+      fetchWithRetry(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=MX`, { headers: { Accept: 'application/dns-json' } }, { timeoutMs: 4500, retries: 2 }),
+      fetchWithRetry(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=TXT`, { headers: { Accept: 'application/dns-json' } }, { timeoutMs: 4500, retries: 2 }),
+      fetchWithRetry(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=NS`, { headers: { Accept: 'application/dns-json' } }, { timeoutMs: 4500, retries: 2 }),
     ]);
 
     if (aRes.ok) {
@@ -203,10 +203,10 @@ export async function investigateDomain(
     }
 
     // DMARC check (_dmarc.domain)
-    const dmarcRes = await fetchWithTimeout(
+    const dmarcRes = await fetchWithRetry(
       `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(`_dmarc.${domain}`)}&type=TXT`,
       { headers: { Accept: 'application/dns-json' } },
-      3500
+      { timeoutMs: 3500, retries: 2 }
     );
     if (dmarcRes.ok) {
       const dmarcJson = (await dmarcRes.json()) as DohResponse;
@@ -216,14 +216,19 @@ export async function investigateDomain(
   } catch {
     warnings.push('Falha ao consultar DNS DoH.');
   }
+    })()
+  );
 
+  tasks.push(
+    (async () => {
   // 2c. urlscan.io Public Search
   try {
-    const usRes = await fetchWithTimeout(
+    const usRes = await fetchWithRetry(
       `https://urlscan.io/api/v1/search/?q=domain:${encodeURIComponent(domain)}&size=2`,
       {},
-      4500
+      { timeoutMs: 4500, retries: 2 }
     );
+    if (!usRes.ok) warnings.push(`urlscan.io indisponível (HTTP ${usRes.status}).`);
     if (usRes.ok) {
       const us = (await usRes.json()) as {
         results?: Array<{
@@ -248,16 +253,21 @@ export async function investigateDomain(
       }
     }
   } catch {
-    // Non-fatal
+    warnings.push('urlscan.io indisponível ou atingiu timeout.');
   }
+    })()
+  );
 
+  tasks.push(
+    (async () => {
   // 2d. Wayback CDX API (Histórico)
   try {
-    const wbRes = await fetchWithTimeout(
+    const wbRes = await fetchWithRetry(
       `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(domain)}&output=json&limit=20&fl=timestamp,original,statuscode&collapse=timestamp:6`,
       {},
-      4500
+      { timeoutMs: 4500, retries: 2 }
     );
+    if (!wbRes.ok) warnings.push(`Wayback CDX indisponível (HTTP ${wbRes.status}).`);
     if (wbRes.ok) {
       const rows = (await wbRes.json()) as string[][];
       const entries = rows.slice(1);
@@ -280,17 +290,22 @@ export async function investigateDomain(
       }
     }
   } catch {
-    // Non-fatal
+    warnings.push('Wayback CDX indisponível ou atingiu timeout.');
   }
+    })()
+  );
 
+  tasks.push(
+    (async () => {
   // 2e. Fase 2: VirusTotal (se chave configurada pelo usuário)
   if (apiKeys?.virustotalKey) {
     try {
-      const vtRes = await fetchWithTimeout(
+      const vtRes = await fetchWithRetry(
         `https://www.virustotal.com/api/v3/domains/${encodeURIComponent(domain)}`,
         { headers: { 'x-apikey': apiKeys.virustotalKey } },
-        4500
+        { timeoutMs: 4500, retries: 2 }
       );
+      if (!vtRes.ok) warnings.push(`VirusTotal retornou status ${vtRes.status}.`);
       if (vtRes.ok) {
         const vt = (await vtRes.json()) as {
           data?: {
@@ -319,14 +334,19 @@ export async function investigateDomain(
       warnings.push('VirusTotal: erro ou limite atingido.');
     }
   }
+    })()
+  );
 
+  tasks.push(
+    (async () => {
   // 2b. Certificate Transparency (crt.sh) for subdomains
   try {
-    const crtRes = await fetchWithTimeout(
+    const crtRes = await fetchWithRetry(
       `https://crt.sh/?q=%25.${encodeURIComponent(domain)}&output=json`,
       {},
-      4500
+      { timeoutMs: 6000, retries: 2 }
     );
+    if (!crtRes.ok) warnings.push(`crt.sh indisponível (HTTP ${crtRes.status}).`);
     if (crtRes.ok) {
       const certs = (await crtRes.json()) as Array<{ name_value?: string }>;
       const subs = new Set<string>();
@@ -355,19 +375,51 @@ export async function investigateDomain(
       }
     }
   } catch {
-    // crt.sh can be slow/busy; non-fatal
+    warnings.push('crt.sh indisponível ou atingiu timeout.');
   }
+    })()
+  );
 
+  tasks.push(
+    (async () => {
   // 3. HTML Metadata & Exposed Contacts Scrape
   try {
-    const pageRes = await fetchWithTimeout(`https://${domain}`, {}, 4500);
-    if (pageRes.ok) {
+    let pageRes: Response | null = null;
+    try {
+      pageRes = await fetchWithRetry(`https://${domain}`, {}, { timeoutMs: 4500, retries: 2 });
+      if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status}`);
+    } catch {
+      // Fallback HTTP para sites sem HTTPS válido.
+      try {
+        pageRes = await fetchWithRetry(`http://${domain}`, {}, { timeoutMs: 4500, retries: 1 });
+      } catch {
+        pageRes = null;
+      }
+    }
+    if (pageRes?.ok) {
       const html = (await pageRes.text()).slice(0, 120000);
       sourceSummary.push('HTML Scraper');
       const titleMatch = html.match(/<title[^>]*>([^<]{1,120})<\/title>/i);
       if (titleMatch?.[1]) {
         updatedDetails.tituloPagina = titleMatch[1].trim();
       }
+
+      const metaContent = (attr: string, name: string): string | null => {
+        const re = new RegExp(
+          `<meta[^>]+${attr}=["']${name}["'][^>]*content=["']([^"']{1,200})["']`,
+          'i'
+        );
+        const alt = new RegExp(
+          `<meta[^>]+content=["']([^"']{1,200})["'][^>]*${attr}=["']${name}["']`,
+          'i'
+        );
+        return html.match(re)?.[1]?.trim() ?? html.match(alt)?.[1]?.trim() ?? null;
+      };
+      const description =
+        metaContent('name', 'description') ?? metaContent('property', 'og:description');
+      if (description) updatedDetails.descricaoPagina = description;
+      const siteName = metaContent('property', 'og:site_name');
+      if (siteName) updatedDetails.nomeSite = siteName;
 
       const emailMatches = html.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) ?? [];
       const uniqueEmails = Array.from(new Set(emailMatches.map((e) => e.toLowerCase()))).slice(0, 3);
@@ -424,10 +476,35 @@ export async function investigateDomain(
           });
         }
       }
+
+      // Telefones BR expostos (tel: e formato (DD) 9XXXX-XXXX / (DD) XXXX-XXXX)
+      const telMatches = html.match(/href=["']tel:\+?(\d{10,15})["']/gi) ?? [];
+      const fmtMatches =
+        html.match(/\(\d{2}\)\s?9?\d{4}[-. ]\d{4}/g) ?? [];
+      const phoneDigits = new Set<string>();
+      for (const t of telMatches) phoneDigits.add(t.replace(/\D/g, ''));
+      for (const t of fmtMatches) phoneDigits.add(`55${t.replace(/\D/g, '')}`);
+      for (const digits of Array.from(phoneDigits).slice(0, 3)) {
+        if (digits.length >= 12 && digits.length <= 13) {
+          discoveries.push({
+            type: 'phone',
+            label: `+${digits}`,
+            value: `+${digits}`,
+            relation: 'Telefone exposto no site',
+            source: 'HTML Metadata',
+          });
+        }
+      }
+    } else {
+      warnings.push('Site não respondeu em HTTPS nem HTTP para extração de HTML.');
     }
   } catch {
-    // Site may block bots or not listen on HTTPS; non-fatal
+    warnings.push('Falha ao extrair HTML do site (bloqueio ou timeout).');
   }
+    })()
+  );
+
+  await Promise.allSettled(tasks);
 
   // Deduplicate by type+value
   const seen = new Set<string>();

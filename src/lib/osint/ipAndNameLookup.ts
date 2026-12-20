@@ -1,5 +1,5 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
-import { fetchWithTimeout } from './utils';
+import { fetchWithRetry } from './utils';
 
 export async function investigateIP(
   rawInput: string,
@@ -16,13 +16,82 @@ export async function investigateIP(
   const warnings: string[] = [];
   const updatedDetails: Record<string, string | number | boolean | null> = { ip };
 
+  // Reverse DNS e Shodan são independentes da geolocalização: rodam em paralelo.
+  const sideTasks = (async () => {
+  // 2. Reverse DNS (PTR) via Cloudflare DoH
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+    try {
+      const rev = ip.split('.').reverse().join('.') + '.in-addr.arpa';
+      const ptrRes = await fetchWithRetry(
+        `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(rev)}&type=PTR`,
+        { headers: { Accept: 'application/dns-json' } },
+        { timeoutMs: 4000, retries: 2 }
+      );
+      if (!ptrRes.ok) warnings.push(`Reverse DNS indisponível (HTTP ${ptrRes.status}).`);
+      if (ptrRes.ok) {
+        const ptrJson = (await ptrRes.json()) as { Answer?: Array<{ type: number; data: string }> };
+        const host = ptrJson.Answer?.find((a) => a.type === 12)?.data?.replace(/\.$/, '');
+        if (host) {
+          sourceSummary.push('Cloudflare Reverse DNS');
+          updatedDetails.ptrHostname = host;
+          discoveries.push({
+            type: 'domain',
+            label: host,
+            value: host,
+            relation: 'Reverse DNS (PTR)',
+            source: 'Cloudflare DoH PTR',
+            confidence: 'confirmado',
+          });
+        }
+      }
+    } catch {
+      warnings.push('Reverse DNS indisponível ou atingiu timeout.');
+    }
+  }
+
+  // 3. Fase 2: Shodan (se chave configurada)
+  if (apiKeys?.shodanKey) {
+    try {
+      const shRes = await fetchWithRetry(
+        `https://api.shodan.io/shodan/host/${encodeURIComponent(ip)}?key=${encodeURIComponent(apiKeys.shodanKey)}`,
+        {},
+        { timeoutMs: 5000, retries: 2 }
+      );
+      if (!shRes.ok && shRes.status !== 404) {
+        warnings.push(`Shodan retornou status ${shRes.status}.`);
+      }
+      if (shRes.ok) {
+        const sh = (await shRes.json()) as {
+          ports?: number[];
+          os?: string;
+          vulns?: string[];
+        };
+        sourceSummary.push('Shodan');
+        updatedDetails.shodanPortas = sh.ports?.join(', ') ?? null;
+        discoveries.push({
+          type: 'metadata',
+          label: `Shodan: ${sh.ports?.length ?? 0} porta(s) aberta(s)`,
+          value: `Portas: ${sh.ports?.slice(0, 10).join(', ') || 'nenhuma'}`,
+          relation: 'Portas & Serviços (Shodan)',
+          subtitle: sh.os ? `OS: ${sh.os}` : undefined,
+          source: 'Shodan API',
+          sourceUrl: `https://www.shodan.io/host/${ip}`,
+          confidence: 'confirmado',
+        });
+      }
+    } catch {
+      warnings.push('Shodan: erro ou chave inválida.');
+    }
+  }
+  })();
+
   // 1. ip-api.com (país, cidade, ASN, provedor) with fallback to ipwho.is
   let geoFound = false;
   try {
-    const res = await fetchWithTimeout(
+    const res = await fetchWithRetry(
       `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,message,country,regionName,city,lat,lon,isp,org,as,timezone,query`,
       {},
-      4500
+      { timeoutMs: 4500, retries: 2 }
     );
     if (res.ok) {
       const data = (await res.json()) as {
@@ -70,7 +139,7 @@ export async function investigateIP(
 
   if (!geoFound) {
     try {
-      const res = await fetchWithTimeout(`https://ipwho.is/${encodeURIComponent(ip)}`, {}, 4500);
+      const res = await fetchWithRetry(`https://ipwho.is/${encodeURIComponent(ip)}`, {}, { timeoutMs: 4500, retries: 2 });
       if (res.ok) {
         const data = (await res.json()) as {
           success?: boolean;
@@ -104,79 +173,25 @@ export async function investigateIP(
     }
   }
 
-  // 2. Reverse DNS (PTR) via Cloudflare DoH
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
-    try {
-      const rev = ip.split('.').reverse().join('.') + '.in-addr.arpa';
-      const ptrRes = await fetchWithTimeout(
-        `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(rev)}&type=PTR`,
-        { headers: { Accept: 'application/dns-json' } },
-        4000
-      );
-      if (ptrRes.ok) {
-        const ptrJson = (await ptrRes.json()) as { Answer?: Array<{ type: number; data: string }> };
-        const host = ptrJson.Answer?.find((a) => a.type === 12)?.data?.replace(/\.$/, '');
-        if (host) {
-          sourceSummary.push('Cloudflare Reverse DNS');
-          updatedDetails.ptrHostname = host;
-          discoveries.push({
-            type: 'domain',
-            label: host,
-            value: host,
-            relation: 'Reverse DNS (PTR)',
-            source: 'Cloudflare DoH PTR',
-            confidence: 'confirmado',
-          });
-        }
-      }
-    } catch {
-      // Non-fatal
-    }
-  }
-
-  // 3. Fase 2: Shodan (se chave configurada)
-  if (apiKeys?.shodanKey) {
-    try {
-      const shRes = await fetchWithTimeout(
-        `https://api.shodan.io/shodan/host/${encodeURIComponent(ip)}?key=${encodeURIComponent(apiKeys.shodanKey)}`,
-        {},
-        5000
-      );
-      if (shRes.ok) {
-        const sh = (await shRes.json()) as {
-          ports?: number[];
-          os?: string;
-          vulns?: string[];
-        };
-        sourceSummary.push('Shodan');
-        updatedDetails.shodanPortas = sh.ports?.join(', ') ?? null;
-        discoveries.push({
-          type: 'metadata',
-          label: `Shodan: ${sh.ports?.length ?? 0} porta(s) aberta(s)`,
-          value: `Portas: ${sh.ports?.slice(0, 10).join(', ') || 'nenhuma'}`,
-          relation: 'Portas & Serviços (Shodan)',
-          subtitle: sh.os ? `OS: ${sh.os}` : undefined,
-          source: 'Shodan API',
-          sourceUrl: `https://www.shodan.io/host/${ip}`,
-          confidence: 'confirmado',
-        });
-      }
-    } catch {
-      warnings.push('Shodan: erro ou chave inválida.');
-    }
-  }
+  await sideTasks;
 
   return { discoveries, sourceSummary, updatedDetails, warnings };
 }
 
-async function queryQueridoDiario(term: string): Promise<DiscoveredEntity[]> {
+async function queryQueridoDiario(
+  term: string,
+  warnings?: string[]
+): Promise<DiscoveredEntity[]> {
   try {
-    const res = await fetchWithTimeout(
+    const res = await fetchWithRetry(
       `https://queridodiario.ok.org.br/api/gazettes?q=${encodeURIComponent(term)}&size=3`,
       {},
-      4500
+      { timeoutMs: 6000, retries: 2 }
     );
-    if (!res.ok) return [];
+    if (!res.ok) {
+      warnings?.push(`Querido Diário indisponível (HTTP ${res.status}).`);
+      return [];
+    }
     const data = (await res.json()) as {
       gazettes?: Array<{
         territory_name?: string;
@@ -195,6 +210,7 @@ async function queryQueridoDiario(term: string): Promise<DiscoveredEntity[]> {
       confidence: 'provável' as const,
     }));
   } catch {
+    warnings?.push('Querido Diário indisponível ou atingiu timeout.');
     return [];
   }
 }
@@ -209,7 +225,8 @@ export async function investigateName(rawInput: string): Promise<{
   const parts = name.toLowerCase().split(/\s+/).filter(Boolean);
   const guessedUser = parts.length >= 2 ? `${parts[0]}.${parts[parts.length - 1]}` : parts[0] || '';
 
-  const gazettes = await queryQueridoDiario(name);
+  const qdWarnings: string[] = [];
+  const gazettes = await queryQueridoDiario(name, qdWarnings);
   const sourceSummary = [
     ...(gazettes.length ? ['Querido Diário (OKBR)'] : []),
     'OSINT Pivots',
@@ -258,7 +275,7 @@ export async function investigateName(rawInput: string): Promise<{
     discoveries,
     sourceSummary,
     updatedDetails: { nomeCompleto: name },
-    warnings: gazettes.length === 0 ? ['Querido Diário: sem menções diretas encontradas.'] : [],
+    warnings: [...qdWarnings, ...(gazettes.length === 0 && qdWarnings.length === 0 ? ['Querido Diário: sem menções diretas encontradas.'] : [])],
   };
 }
 
@@ -269,7 +286,8 @@ export async function investigateCompany(rawInput: string): Promise<{
   warnings: string[];
 }> {
   const company = rawInput.trim();
-  const gazettes = await queryQueridoDiario(company);
+  const qdWarnings: string[] = [];
+  const gazettes = await queryQueridoDiario(company, qdWarnings);
   const sourceSummary = [
     ...(gazettes.length ? ['Querido Diário (OKBR)'] : []),
     'OSINT Pivots Empresariais',
@@ -307,6 +325,6 @@ export async function investigateCompany(rawInput: string): Promise<{
     discoveries,
     sourceSummary,
     updatedDetails: { empresa: company },
-    warnings: gazettes.length === 0 ? ['Querido Diário: sem resultado direto para esta empresa.'] : [],
+    warnings: [...qdWarnings, ...(gazettes.length === 0 && qdWarnings.length === 0 ? ['Querido Diário: sem resultado direto para esta empresa.'] : [])],
   };
 }
