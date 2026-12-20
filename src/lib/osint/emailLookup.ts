@@ -1,0 +1,158 @@
+import crypto from 'node:crypto';
+import { DiscoveredEntity } from '../types';
+import { fetchWithTimeout } from './utils';
+
+const FREE_PROVIDERS = new Set([
+  'gmail.com',
+  'hotmail.com',
+  'outlook.com',
+  'live.com',
+  'yahoo.com',
+  'yahoo.com.br',
+  'icloud.com',
+  'uol.com.br',
+  'bol.com.br',
+  'terra.com.br',
+  'proton.me',
+  'protonmail.com',
+]);
+
+export async function investigateEmail(rawInput: string): Promise<{
+  discoveries: DiscoveredEntity[];
+  sourceSummary: string[];
+  updatedDetails: Record<string, string | number | boolean | null>;
+  warnings: string[];
+}> {
+  const email = rawInput.trim().toLowerCase();
+  const discoveries: DiscoveredEntity[] = [];
+  const sourceSummary: string[] = [];
+  const warnings: string[] = [];
+
+  if (!email.includes('@')) {
+    return {
+      discoveries: [],
+      sourceSummary: [],
+      updatedDetails: { email },
+      warnings: ['E-mail inválido.'],
+    };
+  }
+
+  const [localPart, domain] = email.split('@');
+  const updatedDetails: Record<string, string | number | boolean | null> = {
+    email,
+    provedor: domain,
+    corporativo: !FREE_PROVIDERS.has(domain),
+  };
+
+  // 1. Pivot to corporate domain if not free provider
+  if (domain && !FREE_PROVIDERS.has(domain)) {
+    discoveries.push({
+      type: 'domain',
+      label: domain,
+      value: domain,
+      relation: 'Domínio corporativo',
+      source: 'Email Analysis',
+    });
+  }
+
+  // 2. Pivot to potential username
+  if (localPart && localPart.length >= 3) {
+    discoveries.push({
+      type: 'username',
+      label: `@${localPart}`,
+      value: localPart,
+      relation: 'Possível username',
+      source: 'Email Prefix',
+    });
+  }
+
+  // 3. MX Check via Cloudflare DoH
+  try {
+    const mxRes = await fetchWithTimeout(
+      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=MX`,
+      { headers: { Accept: 'application/dns-json' } }
+    );
+    if (mxRes.ok) {
+      const mxJson = (await mxRes.json()) as { Answer?: Array<{ data: string }> };
+      const hasMx = Boolean(mxJson.Answer?.length);
+      updatedDetails.mxValido = hasMx;
+      sourceSummary.push('Cloudflare DNS (MX)');
+    }
+  } catch {
+    warnings.push('Não foi possível validar MX do domínio.');
+  }
+
+  // 4. Gravatar Lookup
+  try {
+    const hash = crypto.createHash('md5').update(email).digest('hex');
+    const gravRes = await fetchWithTimeout(`https://en.gravatar.com/${hash}.json`, {}, 4000);
+    if (gravRes.ok) {
+      const grav = (await gravRes.json()) as {
+        entry?: Array<{
+          displayName?: string;
+          preferredUsername?: string;
+          thumbnailUrl?: string;
+          profileUrl?: string;
+        }>;
+      };
+      const entry = grav.entry?.[0];
+      if (entry) {
+        sourceSummary.push('Gravatar');
+        if (entry.displayName) {
+          discoveries.push({
+            type: 'name',
+            label: entry.displayName,
+            value: entry.displayName,
+            relation: 'Nome no Gravatar',
+            avatarUrl: entry.thumbnailUrl,
+            source: 'Gravatar',
+          });
+        }
+        if (entry.profileUrl) {
+          discoveries.push({
+            type: 'social',
+            label: `Gravatar (${entry.preferredUsername || localPart})`,
+            value: entry.profileUrl,
+            relation: 'Perfil Gravatar',
+            avatarUrl: entry.thumbnailUrl,
+            source: 'Gravatar',
+          });
+        }
+      }
+    }
+  } catch {
+    // No gravatar profile is normal
+  }
+
+  // 5. XposedOrNot Breach Check (free public endpoint)
+  try {
+    const breachRes = await fetchWithTimeout(
+      `https://api.xposedornot.com/v1/check-email/${encodeURIComponent(email)}`,
+      {},
+      4500
+    );
+    if (breachRes.ok) {
+      const breachJson = (await breachRes.json()) as { breaches?: string[][] };
+      const breaches = breachJson.breaches?.[0] ?? [];
+      sourceSummary.push('XposedOrNot');
+      if (breaches.length > 0) {
+        updatedDetails.vazamentos = breaches.length;
+        discoveries.push({
+          type: 'breach',
+          label: `${breaches.length} vazamento(s) público(s)`,
+          value: breaches.slice(0, 6).join(', '),
+          relation: 'Exposição em vazamentos',
+          subtitle: breaches.slice(0, 3).join(', '),
+          source: 'XposedOrNot',
+          details: { bases: breaches.join(', ') },
+        });
+      } else {
+        updatedDetails.vazamentos = 0;
+      }
+    }
+  } catch {
+    // Optional public breach check
+  }
+
+  return { discoveries, sourceSummary, updatedDetails, warnings };
+}
