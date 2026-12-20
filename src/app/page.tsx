@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { AdSlot } from '@/components/AdSense';
 import {
   ArrowRight,
   Building2,
@@ -299,6 +300,8 @@ export default function HomePage() {
           </form>
         </section>
       </main>
+
+      <AdSlot slotId={process.env.NEXT_PUBLIC_ADSENSE_SLOT_HOME} />
 
       <footer className="border-t border-zinc-900 py-8 text-center text-xs text-zinc-500 space-y-2">
         <p>HUNTER • OSINT Visual Workspace (Next.js + React Flow + BrasilAPI + RDAP)</p>

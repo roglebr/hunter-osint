@@ -18,10 +18,15 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
 });
 
+const adsenseClient = process.env.NEXT_PUBLIC_ADSENSE_CLIENT?.trim();
+
 export const metadata: Metadata = {
   title: 'HUNTER — Inteligência OSINT & Quadro Investigativo',
   description:
     'Conecte os pontos e resolva casos em segundos com o mapa interativo de investigação OSINT.',
+  ...(adsenseClient && /^ca-pub-\d+$/.test(adsenseClient)
+    ? { other: { 'google-adsense-account': adsenseClient } }
+    : {}),
 };
 
 export default function RootLayout({
