@@ -36,6 +36,8 @@ export function normalizeEntityValue(type: EntityType, rawValue: string): string
       return v.toUpperCase().replace(/[^A-Z0-9]/g, '');
     case 'pix':
       return v.toLowerCase().replace(/[\s()-]/g, '');
+    case 'texto':
+      return v.toLowerCase().replace(/\s+/g, ' ').slice(0, 2000);
     default:
       return v.toLowerCase();
   }

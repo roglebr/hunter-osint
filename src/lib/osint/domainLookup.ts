@@ -1,7 +1,7 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
-import { runPhotonCrawl } from './photonCrawler';
-import { checkAbuseChUrlhaus } from './threatIntel';
 import { fetchJson, fetchWithRetry, formatCNPJ, formatCPF, normalizeDomain, onlyDigits } from './utils';
+import { investigateDnstwist } from './dnstwist';
+import { investigateCisaKev } from './cisaKev';
 
 interface RdapResponse {
   ldhName?: string;
@@ -46,6 +46,8 @@ export async function investigateDomain(
     };
   }
 
+  let capturedHtml = '';
+  let capturedHeaders = '';
   // Fontes independentes em paralelo: uma fonte lenta não empilha timeout nas outras.
   const tasks: Array<Promise<void>> = [];
   tasks.push(
@@ -412,7 +414,7 @@ export async function investigateDomain(
 
   tasks.push(
     (async () => {
-  // 3. HTML Metadata, Tech Fingerprint, Trackers & Exposed Contacts
+  // 3. HTML Metadata & Exposed Contacts Scrape
   try {
     let pageRes: Response | null = null;
     try {
@@ -428,6 +430,8 @@ export async function investigateDomain(
     }
     if (pageRes?.ok) {
       const html = (await pageRes.text()).slice(0, 120000);
+      capturedHtml = html;
+      capturedHeaders = Array.from(pageRes.headers.entries()).map(([k, v]) => `${k}: ${v}`).join('\n');
       sourceSummary.push('HTML Scraper');
       const titleMatch = html.match(/<title[^>]*>([^<]{1,120})<\/title>/i);
       if (titleMatch?.[1]) {
@@ -450,35 +454,6 @@ export async function investigateDomain(
       if (description) updatedDetails.descricaoPagina = description;
       const siteName = metaContent('property', 'og:site_name');
       if (siteName) updatedDetails.nomeSite = siteName;
-
-      // Tech Fingerprint (Headers + HTML)
-      const techs = new Set<string>();
-      const serverHdr = pageRes.headers.get('server');
-      const poweredBy = pageRes.headers.get('x-powered-by');
-      if (serverHdr) techs.add(serverHdr);
-      if (poweredBy) techs.add(poweredBy);
-      if (pageRes.headers.get('cf-ray')) techs.add('Cloudflare');
-      if (/wp-content|wp-includes/i.test(html)) techs.add('WordPress');
-      if (/_next\/static/i.test(html)) techs.add('Next.js');
-      if (/cdn\.shopify\.com/i.test(html)) techs.add('Shopify');
-      if (/googletagmanager\.com/i.test(html)) techs.add('Google Tag Manager');
-      if (techs.size > 0) {
-        updatedDetails.tecnologias = Array.from(techs).slice(0, 6).join(', ');
-      }
-
-      // Tracking IDs (GA4, UA, GTM) for cross-site correlation
-      const trackerMatches = html.match(/\b(?:G-[A-Z0-9]{8,12}|UA-\d{4,10}-\d{1,4}|GTM-[A-Z0-9]{6,10})\b/g) ?? [];
-      for (const tid of Array.from(new Set(trackerMatches)).slice(0, 2)) {
-        discoveries.push({
-          type: 'metadata',
-          label: `Tracker: ${tid}`,
-          value: tid,
-          normalizedValue: tid.toUpperCase(),
-          relation: 'ID de Rastreamento (Correlação)',
-          source: 'HTML Tracker',
-          confidence: 'confirmado',
-        });
-      }
 
       const emailMatches = html.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) ?? [];
       const uniqueEmails = Array.from(new Set(emailMatches.map((e) => e.toLowerCase())))
@@ -570,44 +545,6 @@ export async function investigateDomain(
           });
         }
       }
-
-      // Photon-style fast OSINT crawl (internal routes, JS, docs, external domains)
-      try {
-        const photon = await runPhotonCrawl(domain, html);
-        sourceSummary.push('Photon Crawler');
-        if (photon.result.internalPaths.length > 0) {
-          updatedDetails.photonRotasInternas = photon.result.internalPaths.slice(0, 8).join(', ');
-        }
-        if (photon.result.jsFiles.length > 0) {
-          updatedDetails.photonScriptsJs = `${photon.result.jsFiles.length} arquivo(s) .js`;
-        }
-        if (photon.result.externalDomains.length > 0) {
-          updatedDetails.photonDominiosExternos = photon.result.externalDomains.slice(0, 6).join(', ');
-        }
-        discoveries.push(...photon.discoveries);
-        for (const em of photon.result.extraEmails.slice(0, 2)) {
-          discoveries.push({
-            type: 'email',
-            label: em,
-            value: em,
-            relation: 'E-mail em página interna (Photon)',
-            source: 'Photon Crawler',
-            confidence: 'confirmado',
-          });
-        }
-        for (const cnpj of photon.result.extraCnpjs.slice(0, 1)) {
-          discoveries.push({
-            type: 'cnpj',
-            label: cnpj,
-            value: cnpj,
-            relation: 'CNPJ em página interna (Photon)',
-            source: 'Photon Crawler',
-            confidence: 'confirmado',
-          });
-        }
-      } catch {
-        // Non-fatal
-      }
     } else {
       warnings.push('Site não respondeu em HTTPS nem HTTP para extração de HTML.');
     }
@@ -617,55 +554,20 @@ export async function investigateDomain(
     })()
   );
 
+  // DNSTwist roda em paralelo com as demais fontes (só DNS público).
+  const dnstwistPromise = investigateDnstwist(domain).catch(() => null);
   await Promise.allSettled(tasks);
-
-  // 4. robots.txt & /.well-known/security.txt
-  await Promise.allSettled([
-    (async () => {
-      const robRes = await fetchWithRetry(`https://${domain}/robots.txt`, {}, { timeoutMs: 2500, retries: 1 });
-      if (robRes.ok) {
-        const text = (await robRes.text()).slice(0, 8000);
-        if (/user-agent:/i.test(text)) {
-          const sitemaps = text.match(/Sitemap:\s*(\S+)/gi) ?? [];
-          updatedDetails.robotsTxt = sitemaps.length
-            ? `Presente (${sitemaps.length} sitemap)`
-            : 'Presente';
-        }
-      }
-    })(),
-    (async () => {
-      const secRes = await fetchWithRetry(
-        `https://${domain}/.well-known/security.txt`,
-        {},
-        { timeoutMs: 2500, retries: 1 }
-      );
-      if (secRes.ok) {
-        const text = (await secRes.text()).slice(0, 4000);
-        const contact = text.match(/Contact:\s*(\S+)/i)?.[1];
-        if (contact) {
-          updatedDetails.securityTxt = contact;
-          if (contact.includes('@') && !contact.startsWith('http')) {
-            const email = contact.replace(/^mailto:/i, '').trim();
-            discoveries.push({
-              type: 'email',
-              label: email,
-              value: email,
-              relation: 'Contato security.txt',
-              source: 'security.txt',
-              confidence: 'confirmado',
-            });
-          }
-        }
-      }
-    })(),
-    (async () => {
-      const threat = await checkAbuseChUrlhaus(domain);
-      if (threat) {
-        sourceSummary.push('Abuse.ch URLhaus');
-        discoveries.push(threat);
-      }
-    })(),
+  const [dnstwistResult, kevResult] = await Promise.all([
+    dnstwistPromise,
+    investigateCisaKev(capturedHtml, capturedHeaders).catch(() => null),
   ]);
+  for (const extra of [dnstwistResult, kevResult]) {
+    if (!extra) continue;
+    discoveries.push(...extra.discoveries);
+    sourceSummary.push(...extra.sourceSummary);
+    Object.assign(updatedDetails, extra.updatedDetails);
+    warnings.push(...extra.warnings);
+  }
 
   // Deduplicate by type+value
   const seen = new Set<string>();
