@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
         result = await investigateUsername(value);
         break;
       case 'phone':
-        result = await investigatePhone(value, includeMockFallback);
+        result = await investigatePhone(value, includeMockFallback, apiKeys);
         break;
       case 'cpf':
         result = await investigateCPF(value, includeMockFallback, apiKeys);
@@ -87,10 +87,10 @@ export async function POST(req: NextRequest) {
         result = await investigateIP(value, apiKeys);
         break;
       case 'name':
-        result = await investigateName(value);
+        result = await investigateName(value, apiKeys);
         break;
       case 'company':
-        result = await investigateCompany(value);
+        result = await investigateCompany(value, apiKeys);
         break;
       case 'processo':
         result = await investigateProcessoCNJ(value, apiKeys);
