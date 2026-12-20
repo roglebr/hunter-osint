@@ -189,6 +189,17 @@ export const ENTITY_CONFIG: Record<EntityType, EntityMeta> = {
     badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30',
     placeholder: 'Cole um texto (notícia, boletim, conversa) para extrair CPF, CNPJ, telefone, e-mail, placa, domínio, IP, processo…',
   },
+  crypto: {
+    type: 'crypto',
+    label: 'Cripto',
+    labelEn: 'Crypto',
+    color: '#f59e0b',
+    borderClass: 'border-amber-500/50',
+    bgClass: 'bg-amber-500/10',
+    textClass: 'text-amber-400',
+    badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+    placeholder: 'ex: bc1q... ou 0x...',
+  },
   pix: {
     type: 'pix',
     label: 'Chave Pix',
