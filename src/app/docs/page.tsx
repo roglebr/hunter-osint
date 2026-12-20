@@ -123,9 +123,9 @@ const GUIDES = [
     statusPt: '100% Local no Navegador',
     statusEn: '100% Local in Browser',
     descPt:
-      'Extrai metadados EXIF/GPS (exifr), calcula SHA-256, executa OCR local com Tesseract.js e gera links para busca reversa no Google Lens, Yandex e Bing.',
+      'Parser EXIF próprio (JPEG APP1/TIFF e PNG tEXt/eXIf) rodando 100% no navegador — a imagem nunca é enviada ao servidor: GPS com link de mapa, data/hora original, aparelho e dimensões viram nós ligados à imagem, junto de SHA-256, OCR local (Tesseract.js) e busca reversa (Google Lens, Yandex, Bing). Limite honesto: WhatsApp, Instagram e outras redes removem o EXIF ao publicar; ausência de EXIF não prova que a foto é falsa, e data/GPS dependem do relógio e do GPS do aparelho.',
     descEn:
-      'Extracts EXIF/GPS metadata (exifr), computes SHA-256, runs local OCR with Tesseract.js, and provides Google Lens, Yandex, and Bing reverse search links.',
+      'Built-in EXIF parser (JPEG APP1/TIFF and PNG tEXt/eXIf) running 100% in the browser — the image is never uploaded: GPS with a map link, original date/time, device and dimensions become nodes linked to the image, plus SHA-256, local OCR (Tesseract.js) and reverse search (Google Lens, Yandex, Bing). Honest limit: WhatsApp, Instagram and other networks strip EXIF on upload; missing EXIF does not prove a photo is fake, and date/GPS depend on the device clock and GPS.',
   },
   {
     titlePt: 'Domínios Parecidos, CISA KEV & Texto/IOC (inspirado no maltego-ltc)',
@@ -136,6 +136,16 @@ const GUIDES = [
       'Ao expandir um domínio: DNSTwist gera até 300 permutações (omissão, troca, tecla vizinha, hífen, TLD, prefixos de golpe) e verifica via DNS quais estão registradas — alerta de possível golpe, nunca prova; punycode é decodificado com alerta de homógrafo. Tecnologias detectadas no HTML (WordPress, Joomla, Drupal, Magento etc.) são cruzadas com o catálogo público CISA KEV de vulnerabilidades exploradas (CVE, data e prazo; sem versão confirmada). O tipo Texto/IOC extrai de texto colado CPF/CNPJ/CNJ validados, telefone, e-mail, placa, domínio, URL, IP, CEP, chave Pix e @username como nós expansíveis. Inspirado nos módulos dnstwist, cisa e IOCparser do maltego-ltc (MaltegoTech, licença MIT), reimplementado em TypeScript.',
     descEn:
       'Expanding a domain runs DNSTwist (up to 300 permutations checked via DNS; a registered lookalike is an alert, not proof of fraud; punycode is decoded with a homograph warning) and matches detected technologies (WordPress, Joomla, Drupal, Magento…) against the public CISA KEV exploited-vulnerabilities catalog (CVE, dates, due date; version unconfirmed). The Text/IOC type extracts validated CPF/CNPJ/CNJ, phone, email, plate, domain, URL, IP, ZIP, Pix key and @username from pasted text as expandable nodes. Inspired by the dnstwist, cisa and IOCparser modules of maltego-ltc (MaltegoTech, MIT license), reimplemented in TypeScript.',
+  },
+  {
+    titlePt: 'Chassi/VIN, Segurança de E-mail & Subdomínios (inspirado no X-osint)',
+    titleEn: 'Chassis/VIN, Email Security & Subdomains (inspired by X-osint)',
+    statusPt: 'Sem chave',
+    statusEn: 'No key',
+    descPt:
+      'Novo tipo Chassi/VIN: valida os 17 caracteres (sem I/O/Q), confere o dígito verificador da posição 9, decodifica o WMI (fabricante/país, incl. Brasil 9B*), ano-modelo provável (posição 10), planta e série, com pivôs Senatran/recall/Sinesp — proprietário nunca é consultado (LGPD); ligue ao nó Placa no quadro. Ao expandir um domínio, o Hunter lê SPF (política -all/~all e includes), DMARC (_dmarc: p=none/quarantine/reject e rua), DKIM nos seletores comuns e MX via DNS público, com avaliação de risco de falsificação de e-mail — sem DMARC ou p=none gera alerta. Subdomínios vêm dos certificados crt.sh mais uma wordlist de 19 prefixos comuns (www, mail, admin, api, dev, staging, portal, vpn…) verificada só no DNS, até 30 nós com a lista completa nos detalhes. Inspirado nas funções VIN, SMTP Analysis e Subdomain Enumeration do X-osint (GPL-3.0), reimplementadas do zero em TypeScript; nenhuma conexão SMTP é feita e nenhum subdomínio é acessado.',
+    descEn:
+      'New Chassis/VIN type: validates the 17 characters (no I/O/Q), checks the position-9 check digit, decodes the WMI (manufacturer/country, incl. Brazil 9B*), probable model year (position 10), plant and serial, with Senatran/recall/Sinesp pivots — the owner is never queried (LGPD); link it to the Plate node on the board. Expanding a domain reads SPF (policy -all/~all and includes), DMARC (_dmarc: p=none/quarantine/reject and rua), DKIM on common selectors and MX via public DNS, with an email-spoofing risk rating — missing DMARC or p=none raises a warning. Subdomains come from crt.sh certificates plus a 19-prefix wordlist (www, mail, admin, api, dev, staging, portal, vpn…) checked only via DNS, up to 30 nodes with the full list in details. Inspired by the VIN, SMTP Analysis and Subdomain Enumeration features of X-osint (GPL-3.0), reimplemented from scratch in TypeScript; no SMTP connection is made and no subdomain is visited.',
   },
 ];
 
