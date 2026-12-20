@@ -1,6 +1,7 @@
 import { DiscoveredEntity, EntityType } from '../types';
 import { formatCNPJ, formatCPF, isValidCNPJ, isValidCPF, normalizeDomain, onlyDigits } from './utils';
 import { parsePlaca } from './placaLookup';
+import { parseChassi } from './chassiLookup';
 import { classifyPixKey } from './pixLookup';
 
 /**
@@ -157,6 +158,15 @@ export function extractIocs(rawText: string): ExtractedIoc[] {
     const strong = /[A-Za-z]{3}-?\d[A-Za-z]\d{2}/.test(m[0]); // Mercosul
     if (!strong && !/placa|ve[ií]culo|carro|moto|caminh/.test(context)) return null;
     return { type: 'placa', value: info.normalized, label: info.normalized, subtitle: `Placa ${info.format}` };
+  });
+
+  // 9b. Chassi/VIN (17 caracteres, sem I/O/Q, misturando letras e dígitos)
+  scan(/\b[A-HJ-NPR-Z0-9]{17}\b/i, (m) => {
+    if (!/[A-Za-z]/.test(m[0]) || !/\d/.test(m[0])) return null;
+    const info = parseChassi(m[0]);
+    return info.valid
+      ? { type: 'chassi', value: info.normalized, label: info.normalized, subtitle: `Chassi/VIN${info.fabricante ? ` ${info.fabricante}` : ''}${info.anoModelo ? ` ${info.anoModelo}` : ''}` }
+      : null;
   });
 
   // 10. IP válido

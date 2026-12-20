@@ -33,6 +33,7 @@ export function normalizeEntityValue(type: EntityType, rawValue: string): string
     case 'phone':
       return onlyDigits(v) || v.toLowerCase();
     case 'placa':
+    case 'chassi':
       return v.toUpperCase().replace(/[^A-Z0-9]/g, '');
     case 'pix':
       return v.toLowerCase().replace(/[\s()-]/g, '');

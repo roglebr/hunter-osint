@@ -2,6 +2,8 @@ import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchJson, fetchWithRetry, formatCNPJ, formatCPF, normalizeDomain, onlyDigits } from './utils';
 import { investigateDnstwist } from './dnstwist';
 import { investigateCisaKev } from './cisaKev';
+import { investigateEmailSecurity } from './emailSecurity';
+import { investigateSubdomains } from './subdomains';
 
 interface RdapResponse {
   ldhName?: string;
@@ -47,6 +49,7 @@ export async function investigateDomain(
   }
 
   let capturedHtml = '';
+  const certNames: string[] = [];
   let capturedHeaders = '';
   // Fontes independentes em paralelo: uma fonte lenta não empilha timeout nas outras.
   const tasks: Array<Promise<void>> = [];
@@ -381,30 +384,10 @@ export async function investigateDomain(
           confidence: 'confirmado',
         });
       }
-      const subs = new Set<string>();
-      for (const c of certs.slice(0, 200)) {
-        for (const line of (c.name_value || '').split('\n')) {
-          const clean = line.trim().toLowerCase().replace(/^\*\./, '');
-          if (clean && clean !== domain && clean.endsWith(`.${domain}`)) {
-            subs.add(clean);
-          }
-          if (subs.size >= 4) break;
-        }
-        if (subs.size >= 4) break;
+      for (const c of certs.slice(0, 500)) {
+        if (c.name_value) certNames.push(c.name_value);
       }
-      if (subs.size > 0) {
-        sourceSummary.push('crt.sh SSL');
-        updatedDetails.subdominios = Array.from(subs).join(', ');
-        for (const sub of subs) {
-          discoveries.push({
-            type: 'domain',
-            label: sub,
-            value: sub,
-            relation: 'Subdomínio (SSL)',
-            source: 'crt.sh',
-          });
-        }
-      }
+      if (certs.length > 0) sourceSummary.push('crt.sh SSL');
     }
   } catch {
     warnings.push('crt.sh indisponível ou atingiu timeout.');
@@ -556,12 +539,15 @@ export async function investigateDomain(
 
   // DNSTwist roda em paralelo com as demais fontes (só DNS público).
   const dnstwistPromise = investigateDnstwist(domain).catch(() => null);
+  const emailSecurityPromise = investigateEmailSecurity(domain).catch(() => null);
   await Promise.allSettled(tasks);
-  const [dnstwistResult, kevResult] = await Promise.all([
+  const [dnstwistResult, kevResult, emailSecurityResult, subdomainsResult] = await Promise.all([
     dnstwistPromise,
     investigateCisaKev(capturedHtml, capturedHeaders).catch(() => null),
+    emailSecurityPromise,
+    investigateSubdomains(domain, certNames).catch(() => null),
   ]);
-  for (const extra of [dnstwistResult, kevResult]) {
+  for (const extra of [dnstwistResult, kevResult, emailSecurityResult, subdomainsResult]) {
     if (!extra) continue;
     discoveries.push(...extra.discoveries);
     sourceSummary.push(...extra.sourceSummary);

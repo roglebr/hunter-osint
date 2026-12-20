@@ -144,6 +144,7 @@ export async function investigatePlaca(
     placaMercosul: info.mercosul ?? null,
     placaAntiga: info.antigo ?? null,
     ufProvavel: info.ufProvavel ?? null,
+    tipoRelacionado: 'chassi',
   };
 
   if (info.format === 'invalido') {
@@ -228,6 +229,6 @@ export async function investigatePlaca(
   sourceSummary.push(...ws.sourceSummary);
   warnings.push(...ws.warnings);
 
-  warnings.push('Proprietário/condutor do veículo é dado restrito (LGPD) e não é consultado; use os canais oficiais com legitimidade.');
+  warnings.push('Proprietário/condutor do veículo é dado restrito (LGPD) e não é consultado; use os canais oficiais com legitimidade. Se tiver o chassi/VIN, adicione um nó Chassi e ligue os dois no quadro.');
   return { discoveries, sourceSummary, updatedDetails, warnings };
 }
