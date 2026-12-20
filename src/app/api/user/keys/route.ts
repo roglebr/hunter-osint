@@ -32,6 +32,9 @@ export async function PUT(req: NextRequest) {
       hibpKey: body.keys?.hibpKey?.trim() || undefined,
       virustotalKey: body.keys?.virustotalKey?.trim() || undefined,
       shodanKey: body.keys?.shodanKey?.trim() || undefined,
+      serpApiKey: body.keys?.serpApiKey?.trim() || undefined,
+      googleSearchKey: body.keys?.googleSearchKey?.trim() || undefined,
+      googleSearchCx: body.keys?.googleSearchCx?.trim() || undefined,
     };
 
     const storageMode = await saveCloudKeys(session.userId, cleanKeys);
