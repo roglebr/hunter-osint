@@ -263,9 +263,9 @@ export async function investigateDomain(
   // 2d. Wayback CDX API (Histórico)
   try {
     const wbRes = await fetchWithRetry(
-      `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(domain)}&output=json&limit=20&fl=timestamp,original,statuscode&collapse=timestamp:6`,
+      `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(domain)}&output=json&limit=500&fl=timestamp,original,statuscode&collapse=timestamp:8`,
       {},
-      { timeoutMs: 4500, retries: 2 }
+      { timeoutMs: 7000, retries: 2 }
     );
     if (!wbRes.ok) warnings.push(`Wayback CDX indisponível (HTTP ${wbRes.status}).`);
     if (wbRes.ok) {
@@ -276,15 +276,17 @@ export async function investigateDomain(
         const first = entries[0];
         const latest = entries[entries.length - 1];
         const fmt = (ts: string) => `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}`;
-        updatedDetails.waybackCapturas = `${entries.length}+ (${fmt(first[0])} a ${fmt(latest[0])})`;
+        updatedDetails.waybackCapturas = `${entries.length}+ dias com captura (${fmt(first[0])} a ${fmt(latest[0])})`;
+        updatedDetails.waybackPrimeira = fmt(first[0]);
+        updatedDetails.waybackUltima = fmt(latest[0]);
         discoveries.push({
           type: 'social',
-          label: `Wayback CDX (${entries.length} registros)`,
+          label: `Wayback: ${fmt(first[0])} → ${fmt(latest[0])}`,
           value: `https://web.archive.org/web/${latest[0]}/${domain}`,
           relation: 'Histórico Wayback CDX',
-          subtitle: `De ${fmt(first[0])} até ${fmt(latest[0])}`,
+          subtitle: `${entries.length}+ dias com captura (collapse diário, teto 500)`,
           source: 'Wayback CDX',
-          sourceUrl: `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(domain)}&output=json&limit=20`,
+          sourceUrl: `https://web.archive.org/web/${domain}`,
           confidence: 'confirmado',
         });
       }
@@ -348,9 +350,27 @@ export async function investigateDomain(
     );
     if (!crtRes.ok) warnings.push(`crt.sh indisponível (HTTP ${crtRes.status}).`);
     if (crtRes.ok) {
-      const certs = (await crtRes.json()) as Array<{ name_value?: string }>;
+      const certs = (await crtRes.json()) as Array<{ name_value?: string; not_before?: string; not_after?: string; issuer_name?: string }>;
+      if (certs.length > 0) {
+        const now = Date.now();
+        const valid = certs.filter((c) => c.not_after && Date.parse(c.not_after) > now);
+        const expired = certs.length - valid.length;
+        const latest = [...certs].sort((a, b) => Date.parse(b.not_before ?? '') - Date.parse(a.not_before ?? ''))[0];
+        updatedDetails.certificadosCrtSh = `${certs.length} (${valid.length} válidos, ${expired} expirados)`;
+        if (latest?.not_after) updatedDetails.certificadoMaisRecenteValidoAte = latest.not_after.slice(0, 10);
+        discoveries.push({
+          type: 'metadata',
+          label: `Certificados SSL: ${valid.length} válido(s) / ${expired} expirado(s)`,
+          value: latest?.issuer_name ? `Emissor recente: ${latest.issuer_name.slice(0, 80)}` : `${certs.length} certificado(s) no crt.sh`,
+          relation: 'Certificate Transparency (crt.sh)',
+          subtitle: latest?.not_after ? `Mais recente válido até ${latest.not_after.slice(0, 10)}` : undefined,
+          source: 'crt.sh',
+          sourceUrl: `https://crt.sh/?q=${encodeURIComponent(domain)}`,
+          confidence: 'confirmado',
+        });
+      }
       const subs = new Set<string>();
-      for (const c of certs.slice(0, 40)) {
+      for (const c of certs.slice(0, 200)) {
         for (const line of (c.name_value || '').split('\n')) {
           const clean = line.trim().toLowerCase().replace(/^\*\./, '');
           if (clean && clean !== domain && clean.endsWith(`.${domain}`)) {
@@ -422,17 +442,33 @@ export async function investigateDomain(
       if (siteName) updatedDetails.nomeSite = siteName;
 
       const emailMatches = html.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) ?? [];
-      const uniqueEmails = Array.from(new Set(emailMatches.map((e) => e.toLowerCase()))).slice(0, 3);
+      const uniqueEmails = Array.from(new Set(emailMatches.map((e) => e.toLowerCase())))
+        .filter((e) => !/\.(png|jpg|jpeg|gif|webp|svg)$/.test(e))
+        .slice(0, 3);
+      // Valida MX do domínio de cada e-mail extraído (DoH, sem enviar nada).
+      const mxByDomain = new Map<string, boolean | null>();
+      await Promise.allSettled(
+        Array.from(new Set(uniqueEmails.map((e) => e.split('@')[1]))).map(async (d) => {
+          const r = await fetchJson<{ Answer?: Array<{ type: number }> }>(
+            `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(d)}&type=MX`,
+            { headers: { Accept: 'application/dns-json' } },
+            { timeoutMs: 3500, retries: 1 }
+          );
+          mxByDomain.set(d, r.ok && r.data ? Boolean(r.data.Answer?.some((a) => a.type === 15)) : null);
+        })
+      );
       for (const email of uniqueEmails) {
-        if (!email.endsWith('.png') && !email.endsWith('.jpg')) {
-          discoveries.push({
-            type: 'email',
-            label: email,
-            value: email,
-            relation: 'E-mail exposto no site',
-            source: 'HTML Metadata',
-          });
-        }
+        const mx = mxByDomain.get(email.split('@')[1]);
+        discoveries.push({
+          type: 'email',
+          label: email,
+          value: email,
+          relation: 'E-mail exposto no site',
+          subtitle: mx === true ? 'MX válido' : mx === false ? 'Sem MX (provável inválido)' : 'MX não verificado',
+          source: 'HTML Metadata + DoH MX',
+          confidence: mx === true ? 'provável' : 'possível',
+          details: { mxValido: mx ?? null },
+        });
       }
 
       const socialRegex =

@@ -4,10 +4,13 @@ import { fetchWithRetry, fetchWithTimeout } from './utils';
 interface WmnSite {
   name: string;
   uri_check: string;
+  uri_pretty?: string;
   e_code: number;
   e_string?: string;
   m_string?: string;
   valid?: boolean;
+  cat?: string;
+  protection?: string[];
 }
 
 const WMN_URL = 'https://raw.githubusercontent.com/WebBreacher/WhatsMyName/main/wmn-data.json';
@@ -21,15 +24,25 @@ async function getWhatsMyNameSites(): Promise<WmnSite[]> {
     const res = await fetchWithRetry(WMN_URL, {}, { timeoutMs: 6000, retries: 2 });
     if (res.ok) {
       const json = (await res.json()) as { sites?: WmnSite[] };
-      const filtered = (json.sites ?? []).filter(
-        (s) =>
-          s.valid !== false &&
-          s.e_code === 200 &&
-          s.uri_check?.includes('{account}') &&
-          !s.uri_check.includes('{') === false
-      );
+      // Só checagens confiáveis: e_string presente (evita falso positivo por
+      // status), sem proteção anti-bot declarada e fora de NSFW/dating.
+      const priority = ['social', 'coding', 'tech', 'video', 'music', 'gaming', 'blog', 'business', 'images', 'art', 'hobby', 'misc', 'news', 'finance'];
+      const filtered = (json.sites ?? [])
+        .filter(
+          (s) =>
+            s.valid !== false &&
+            s.e_code === 200 &&
+            Boolean(s.e_string) &&
+            s.uri_check?.includes('{account}') &&
+            !(s.protection && s.protection.length > 0) &&
+            s.cat !== 'xx NSFW xx' &&
+            s.cat !== 'dating' &&
+            s.cat !== 'archived'
+        )
+        .sort((a, b) => priority.indexOf(a.cat ?? 'misc') - priority.indexOf(b.cat ?? 'misc'));
       if (filtered.length > 0) {
-        wmnCache.sites = filtered.slice(0, 45);
+        // Teto p/ serverless: ~120 sites, concorrência limitada abaixo.
+        wmnCache.sites = filtered.slice(0, 120);
         wmnCache.expiresAt = Date.now() + 24 * 60 * 60 * 1000;
         return wmnCache.sites;
       }
@@ -173,7 +186,7 @@ export async function investigateUsername(rawInput: string): Promise<{
         3500
       );
       if (rdRes.ok) {
-        const rd = (await rdRes.json()) as { data?: { name?: string; total_karma?: number } };
+        const rd = (await rdRes.json()) as { data?: { name?: string; total_karma?: number; icon_img?: string; snoovatar_img?: string } };
         if (rd.data?.name) {
           sourceSummary.push('Reddit');
           discoveries.push({
@@ -182,6 +195,7 @@ export async function investigateUsername(rawInput: string): Promise<{
             value: `https://www.reddit.com/user/${rd.data.name}`,
             relation: 'Perfil Reddit',
             subtitle: `Karma: ${rd.data.total_karma ?? 0}`,
+            avatarUrl: rd.data.icon_img?.split('?')[0] || rd.data.snoovatar_img || undefined,
             source: 'Reddit JSON',
             sourceUrl: `https://www.reddit.com/user/${rd.data.name}`,
             confidence: 'confirmado',
@@ -197,7 +211,7 @@ export async function investigateUsername(rawInput: string): Promise<{
       );
       if (kbRes.ok) {
         const kb = (await kbRes.json()) as {
-          them?: Array<{ basics?: { username?: string }; profile?: { full_name?: string } }>;
+          them?: Array<{ basics?: { username?: string }; profile?: { full_name?: string }; pictures?: { primary?: { url?: string } } }>;
         };
         const person = kb.them?.[0];
         if (person?.basics?.username) {
@@ -208,6 +222,7 @@ export async function investigateUsername(rawInput: string): Promise<{
             value: `https://keybase.io/${person.basics.username}`,
             relation: 'Perfil Keybase',
             subtitle: person.profile?.full_name || undefined,
+            avatarUrl: person.pictures?.primary?.url || undefined,
             source: 'Keybase API',
             sourceUrl: `https://keybase.io/${person.basics.username}`,
             confidence: 'confirmado',
@@ -273,13 +288,13 @@ export async function investigateUsername(rawInput: string): Promise<{
   const wmnSites = await wmnSitesPromise;
   const foundWmn: Array<{ name: string; url: string }> = [];
 
-  await runWithConcurrency(wmnSites, 15, async (site) => {
+  await runWithConcurrency(wmnSites, 20, async (site) => {
     const checkUrl = site.uri_check.replace('{account}', encodeURIComponent(username));
     try {
       const res = await fetchWithTimeout(
         checkUrl,
         { method: site.e_string ? 'GET' : 'HEAD' },
-        2200
+        2500
       );
       if (res.status === site.e_code) {
         if (site.e_string) {
@@ -287,7 +302,7 @@ export async function investigateUsername(rawInput: string): Promise<{
           if (!text.includes(site.e_string)) return;
           if (site.m_string && text.includes(site.m_string)) return;
         }
-        foundWmn.push({ name: site.name, url: checkUrl });
+        foundWmn.push({ name: site.name, url: (site.uri_pretty ?? site.uri_check).replace('{account}', encodeURIComponent(username)) });
       }
     } catch {
       // Timeout or network error per site
@@ -297,7 +312,8 @@ export async function investigateUsername(rawInput: string): Promise<{
   if (foundWmn.length > 0) {
     sourceSummary.push(`WhatsMyName (${foundWmn.length}/${wmnSites.length} sites)`);
     updatedDetails.whatsMyNameEncontrados = foundWmn.map((p) => p.name).join(', ');
-    for (const p of foundWmn.slice(0, 8)) {
+    updatedDetails.whatsMyNameVerificados = wmnSites.length;
+    for (const p of foundWmn.slice(0, 20)) {
       discoveries.push({
         type: 'social',
         label: `${p.name}: @${username}`,

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchJson, fetchWithRetry } from './utils';
+import { webSearch } from './webSearch';
 
 const FREE_PROVIDERS = new Set([
   'gmail.com',
@@ -55,6 +56,27 @@ export async function investigateEmail(
       value: domain,
       relation: 'Domínio corporativo',
       source: 'Email Analysis',
+    });
+  }
+
+  if (domain && !FREE_PROVIDERS.has(domain)) {
+    const companyGuess = domain.replace(/\.(com\.br|com|net\.br|org\.br|io|co|br)$/i, '').replace(/[.-]/g, ' ').trim();
+    discoveries.push({
+      type: 'company',
+      label: companyGuess,
+      value: companyGuess,
+      relation: 'Empresa provável (domínio corporativo)',
+      subtitle: `Expandir busca CNPJ/empresa de ${domain}`,
+      source: 'Email Analysis',
+      confidence: 'possível',
+    });
+    discoveries.push({
+      type: 'social',
+      label: `CNPJ do domínio ${domain}`,
+      value: `https://www.google.com/search?q=${encodeURIComponent(`"${domain}" CNPJ`)}`,
+      relation: 'Pivô e-mail → empresa/CNPJ',
+      source: 'OSINT Pivot',
+      confidence: 'possível',
     });
   }
 
@@ -214,6 +236,46 @@ export async function investigateEmail(
     })()
   );
 
+  // Holehe-style extra (endpoints de existência que NÃO notificam o alvo):
+  // Spotify validate (status 20 = conta existe) e WordPress auth-options
+  // (200 = usuário existe; 404 unknown_user). Nenhum dispara e-mail.
+  tasks.push(
+    (async () => {
+      const [spotify, wordpress] = await Promise.allSettled([
+        fetchJson<{ status?: number }>(
+          `https://spclient.wg.spotify.com/signup/public/v1/account?validate=1&email=${encodeURIComponent(email)}`,
+          {}, { timeoutMs: 4000, retries: 1 }
+        ),
+        fetchWithRetry(
+          `https://public-api.wordpress.com/rest/v1.1/users/${encodeURIComponent(email)}/auth-options`,
+          {}, { timeoutMs: 4000, retries: 1 }
+        ),
+      ]);
+      if (spotify.status === 'fulfilled' && spotify.value.ok && spotify.value.data?.status === 20) {
+        sourceSummary.push('Holehe (Spotify)');
+        discoveries.push({
+          type: 'social',
+          label: 'Spotify: conta vinculada',
+          value: 'https://open.spotify.com/',
+          relation: 'Conta Spotify vinculada',
+          source: 'Holehe Check',
+          confidence: 'provável',
+        });
+      }
+      if (wordpress.status === 'fulfilled' && wordpress.value.ok) {
+        sourceSummary.push('Holehe (WordPress)');
+        discoveries.push({
+          type: 'social',
+          label: 'WordPress.com: conta vinculada',
+          value: 'https://wordpress.com/',
+          relation: 'Conta WordPress vinculada',
+          source: 'Holehe Check',
+          confidence: 'provável',
+        });
+      }
+    })()
+  );
+
   tasks.push(
     (async () => {
   // 7. Fase 2: Have I Been Pwned (se chave configurada - sem senhas, apenas nomes de vazamentos)
@@ -289,6 +351,11 @@ export async function investigateEmail(
   );
 
   await Promise.allSettled(tasks);
+
+  const web = await webSearch(`"${email}"`, apiKeys, 'Menção web ao e-mail');
+  discoveries.push(...web.discoveries);
+  sourceSummary.push(...web.sourceSummary);
+  warnings.push(...web.warnings);
 
   // 7. Google Dork Pivot
   discoveries.push({

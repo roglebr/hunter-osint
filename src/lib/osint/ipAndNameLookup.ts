@@ -1,5 +1,6 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchWithRetry } from './utils';
+import { webSearch } from './webSearch';
 
 export async function investigateIP(
   rawInput: string,
@@ -215,7 +216,7 @@ async function queryQueridoDiario(
   }
 }
 
-export async function investigateName(rawInput: string): Promise<{
+export async function investigateName(rawInput: string, apiKeys?: UserApiKeys): Promise<{
   discoveries: DiscoveredEntity[];
   sourceSummary: string[];
   updatedDetails: Record<string, string | number | boolean | null>;
@@ -260,6 +261,38 @@ export async function investigateName(rawInput: string): Promise<{
     },
   ];
 
+  discoveries.push(
+    {
+      type: 'social',
+      label: `Portal da Transparência: ${name}`,
+      value: `https://portaldatransparencia.gov.br/busca?termo=${encodeURIComponent(name)}`,
+      relation: 'Servidor, auxílios e contratos',
+      source: 'OSINT Pivot',
+      confidence: 'possível',
+    },
+    {
+      type: 'social',
+      label: `Escavador: ${name}`,
+      value: `https://www.escavador.com/busca?q=${encodeURIComponent(name)}`,
+      relation: 'Processos e diários',
+      source: 'OSINT Pivot',
+      confidence: 'possível',
+    },
+    {
+      type: 'social',
+      label: `Empresas/sócio: "${name}"`,
+      value: `https://www.google.com/search?q=${encodeURIComponent(`"${name}" sócio OR empresa OR CNPJ`)}`,
+      relation: 'Pivô nome → empresa (QSA público)',
+      subtitle: 'Sem API pública gratuita de QSA reverso; confira nos resultados',
+      source: 'OSINT Pivot',
+      confidence: 'possível',
+    }
+  );
+
+  const webName = await webSearch(`"${name}"`, apiKeys, 'Menção web ao nome');
+  discoveries.push(...webName.discoveries);
+  sourceSummary.push(...webName.sourceSummary);
+
   if (guessedUser) {
     discoveries.push({
       type: 'username',
@@ -275,11 +308,11 @@ export async function investigateName(rawInput: string): Promise<{
     discoveries,
     sourceSummary,
     updatedDetails: { nomeCompleto: name },
-    warnings: [...qdWarnings, ...(gazettes.length === 0 && qdWarnings.length === 0 ? ['Querido Diário: sem menções diretas encontradas.'] : [])],
+    warnings: [...qdWarnings, ...webName.warnings, ...(gazettes.length === 0 && qdWarnings.length === 0 ? ['Querido Diário: sem menções diretas encontradas.'] : [])],
   };
 }
 
-export async function investigateCompany(rawInput: string): Promise<{
+export async function investigateCompany(rawInput: string, apiKeys?: UserApiKeys): Promise<{
   discoveries: DiscoveredEntity[];
   sourceSummary: string[];
   updatedDetails: Record<string, string | number | boolean | null>;
@@ -321,10 +354,14 @@ export async function investigateCompany(rawInput: string): Promise<{
     },
   ];
 
+  const webCompany = await webSearch(`"${company}" CNPJ`, apiKeys, 'Menção web à empresa');
+  discoveries.push(...webCompany.discoveries);
+  sourceSummary.push(...webCompany.sourceSummary);
+
   return {
     discoveries,
     sourceSummary,
     updatedDetails: { empresa: company },
-    warnings: [...qdWarnings, ...(gazettes.length === 0 && qdWarnings.length === 0 ? ['Querido Diário: sem resultado direto para esta empresa.'] : [])],
+    warnings: [...qdWarnings, ...webCompany.warnings, ...(gazettes.length === 0 && qdWarnings.length === 0 ? ['Querido Diário: sem resultado direto para esta empresa.'] : [])],
   };
 }

@@ -1,6 +1,7 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
-import { DiscoveredEntity } from '../types';
+import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchJson, onlyDigits } from './utils';
+import { webSearch } from './webSearch';
 
 const DDD_TO_STATE: Record<string, string> = {
   '11': 'São Paulo (Capital/RM) - SP',
@@ -74,7 +75,8 @@ const DDD_TO_STATE: Record<string, string> = {
 
 export async function investigatePhone(
   rawInput: string,
-  includeMockFallback = false
+  includeMockFallback = false,
+  apiKeys?: UserApiKeys
 ): Promise<{
   discoveries: DiscoveredEntity[];
   sourceSummary: string[];
@@ -147,6 +149,11 @@ export async function investigatePhone(
     sourceSummary.push('Querido Diário (OKBR)');
     for (const g of qd.data.gazettes.slice(0, 5)) discoveries.push({ type: 'metadata', label: `Diário oficial: ${g.territory_name ?? 'município'} ${g.date ?? ''}`.trim(), value: g.url ?? 'https://queridodiario.ok.org.br', relation: 'Menção ao telefone', subtitle: (g.excerpts?.[0] ?? '').replace(/<[^>]+>/g, '').slice(0, 180) || undefined, source: 'Querido Diário', confidence: 'provável' });
   }
+
+  const web = await webSearch(variants.map((v) => `"${v}"`).join(' OR '), apiKeys, 'Menção web ao telefone');
+  discoveries.push(...web.discoveries);
+  sourceSummary.push(...web.sourceSummary);
+  warnings.push(...web.warnings);
 
   if (includeMockFallback) {
     discoveries.push({
