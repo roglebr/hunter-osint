@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
         result = await investigateEmail(value, apiKeys);
         break;
       case 'username':
-        result = await investigateUsername(value);
+        result = await investigateUsername(value, apiKeys);
         break;
       case 'phone':
         result = await investigatePhone(value, includeMockFallback, apiKeys);
