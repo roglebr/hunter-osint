@@ -66,8 +66,8 @@ export default function HomePage() {
 
               <p className="max-w-xl text-base sm:text-lg text-zinc-400 leading-relaxed">
                 {isPt
-                  ? 'Conecte os pontos e resolva casos em segundos com o mapa interativo do Huntter. Comece por um domínio, CNPJ, e-mail, telefone ou username e expanda conexões reais automaticamente.'
-                  : "Connect the dots and solve cases in seconds with Huntter's interactive map. Start with a domain, email, phone, or username and expand real OSINT connections automatically."}
+                  ? 'Conecte os pontos e resolva casos em segundos com o mapa interativo do Hunter. Comece por um domínio, CNPJ, e-mail, telefone, IP, CEP, processo ou username e expanda conexões reais automaticamente.'
+                  : "Connect the dots and solve cases in seconds with Hunter's interactive map. Start with a domain, email, phone, IP, ZIP, lawsuit, or username and expand real OSINT connections automatically."}
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -300,8 +300,19 @@ export default function HomePage() {
         </section>
       </main>
 
-      <footer className="border-t border-zinc-900 py-8 text-center text-xs text-zinc-500">
+      <footer className="border-t border-zinc-900 py-8 text-center text-xs text-zinc-500 space-y-2">
         <p>HUNTER • OSINT Visual Workspace (Next.js + React Flow + BrasilAPI + RDAP)</p>
+        <div className="flex items-center justify-center gap-4">
+          <Link href="/termos" className="hover:text-zinc-300 underline">
+            {isPt ? 'Termos de Uso' : 'Terms of Use'}
+          </Link>
+          <Link href="/privacidade" className="hover:text-zinc-300 underline">
+            {isPt ? 'Privacidade & LGPD' : 'Privacy & LGPD'}
+          </Link>
+          <Link href="/docs" className="hover:text-zinc-300 underline">
+            {isPt ? 'Documentação' : 'Docs'}
+          </Link>
+        </div>
       </footer>
     </div>
   );

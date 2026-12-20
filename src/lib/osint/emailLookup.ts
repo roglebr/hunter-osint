@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { DiscoveredEntity } from '../types';
+import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchWithTimeout } from './utils';
 
 const FREE_PROVIDERS = new Set([
@@ -17,7 +17,10 @@ const FREE_PROVIDERS = new Set([
   'protonmail.com',
 ]);
 
-export async function investigateEmail(rawInput: string): Promise<{
+export async function investigateEmail(
+  rawInput: string,
+  apiKeys?: UserApiKeys
+): Promise<{
   discoveries: DiscoveredEntity[];
   sourceSummary: string[];
   updatedDetails: Record<string, string | number | boolean | null>;
@@ -173,7 +176,7 @@ export async function investigateEmail(rawInput: string): Promise<{
           relation: 'Conta Duolingo vinculada',
           subtitle: u.name || undefined,
           source: 'Holehe Check',
-          confidence: 'alta',
+          confidence: 'confirmado',
         });
       }
     }
@@ -181,7 +184,37 @@ export async function investigateEmail(rawInput: string): Promise<{
     // Non-fatal
   }
 
-  // 7. XposedOrNot Breach Check (free public endpoint)
+  // 7. Fase 2: Have I Been Pwned (se chave configurada - sem senhas, apenas nomes de vazamentos)
+  if (apiKeys?.hibpKey?.trim()) {
+    try {
+      const hibpRes = await fetchWithTimeout(
+        `https://haveibeenpwned.com/api/v3/breachedaccount/${encodeURIComponent(email)}?truncateResponse=false`,
+        { headers: { 'hibp-api-key': apiKeys.hibpKey.trim() } },
+        4500
+      );
+      if (hibpRes.ok) {
+        const list = (await hibpRes.json()) as Array<{ Name: string; BreachDate?: string }>;
+        sourceSummary.push('Have I Been Pwned');
+        if (list.length > 0) {
+          discoveries.push({
+            type: 'breach',
+            label: `HIBP: ${list.length} exposição(ões)`,
+            value: list.slice(0, 5).map((b) => `${b.Name} (${b.BreachDate || ''})`).join(', '),
+            relation: 'Vazamentos (HIBP)',
+            source: 'Have I Been Pwned API',
+            sourceUrl: 'https://haveibeenpwned.com/',
+            confidence: 'confirmado',
+          });
+        }
+      }
+    } catch {
+      warnings.push('HIBP: erro ou limite de taxa.');
+    }
+  } else {
+    warnings.push('HIBP: configure a chave em Configurações.');
+  }
+
+  // 8. XposedOrNot Breach Check (free public endpoint)
   try {
     const breachRes = await fetchWithTimeout(
       `https://api.xposedornot.com/v1/check-email/${encodeURIComponent(email)}`,

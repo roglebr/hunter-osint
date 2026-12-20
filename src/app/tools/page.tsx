@@ -368,7 +368,7 @@ export default function NetworkToolsPage() {
                   onClick={() => openInBoard('ip', ipRes.query.value)}
                   className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500"
                 >
-                  Abrir IP no Grafo do Huntter <ArrowRight className="h-3.5 w-3.5" />
+                  Abrir IP no Grafo do Hunter <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
             )}

@@ -1,6 +1,77 @@
 import { DiscoveredEntity } from '../types';
 import { fetchWithTimeout } from './utils';
 
+interface WmnSite {
+  name: string;
+  uri_check: string;
+  e_code: number;
+  e_string?: string;
+  m_string?: string;
+  valid?: boolean;
+}
+
+const WMN_URL = 'https://raw.githubusercontent.com/WebBreacher/WhatsMyName/main/wmn-data.json';
+const wmnCache = { expiresAt: 0, sites: [] as WmnSite[] };
+
+async function getWhatsMyNameSites(): Promise<WmnSite[]> {
+  if (wmnCache.sites.length > 0 && Date.now() < wmnCache.expiresAt) {
+    return wmnCache.sites;
+  }
+  try {
+    const res = await fetchWithTimeout(WMN_URL, {}, 4500);
+    if (res.ok) {
+      const json = (await res.json()) as { sites?: WmnSite[] };
+      const filtered = (json.sites ?? []).filter(
+        (s) =>
+          s.valid !== false &&
+          s.e_code === 200 &&
+          s.uri_check?.includes('{account}') &&
+          !s.uri_check.includes('{') === false
+      );
+      if (filtered.length > 0) {
+        wmnCache.sites = filtered.slice(0, 45);
+        wmnCache.expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+        return wmnCache.sites;
+      }
+    }
+  } catch {
+    // Fallback below
+  }
+
+  return [
+    { name: 'Dev.to', uri_check: 'https://dev.to/{account}', e_code: 200 },
+    { name: 'GitLab', uri_check: 'https://gitlab.com/{account}', e_code: 200 },
+    { name: 'Linktree', uri_check: 'https://linktr.ee/{account}', e_code: 200 },
+    { name: 'Telegram', uri_check: 'https://t.me/{account}', e_code: 200 },
+    { name: 'PyPI', uri_check: 'https://pypi.org/user/{account}/', e_code: 200 },
+    { name: 'npm', uri_check: 'https://www.npmjs.com/~{account}', e_code: 200 },
+    { name: 'Medium', uri_check: 'https://medium.com/@{account}', e_code: 200 },
+    { name: 'Behance', uri_check: 'https://www.behance.net/{account}', e_code: 200 },
+    { name: 'Dribbble', uri_check: 'https://dribbble.com/{account}', e_code: 200 },
+    { name: 'Chess.com', uri_check: 'https://www.chess.com/member/{account}', e_code: 200 },
+    { name: 'Lichess', uri_check: 'https://lichess.org/@/{account}', e_code: 200 },
+    { name: 'HuggingFace', uri_check: 'https://huggingface.co/{account}', e_code: 200 },
+    { name: 'DockerHub', uri_check: 'https://hub.docker.com/u/{account}', e_code: 200 },
+    { name: 'Mastodon.social', uri_check: 'https://mastodon.social/@{account}', e_code: 200 },
+    { name: 'Bitbucket', uri_check: 'https://bitbucket.org/{account}/', e_code: 200 },
+  ];
+}
+
+async function runWithConcurrency<T>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  let idx = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (idx < items.length) {
+      const current = items[idx++];
+      await worker(current);
+    }
+  });
+  await Promise.all(runners);
+}
+
 export async function investigateUsername(rawInput: string): Promise<{
   discoveries: DiscoveredEntity[];
   sourceSummary: string[];
@@ -26,7 +97,11 @@ export async function investigateUsername(rawInput: string): Promise<{
 
   // 1. GitHub Public API
   try {
-    const ghRes = await fetchWithTimeout(`https://api.github.com/users/${encodeURIComponent(username)}`, {}, 4500);
+    const ghRes = await fetchWithTimeout(
+      `https://api.github.com/users/${encodeURIComponent(username)}`,
+      {},
+      4000
+    );
     if (ghRes.ok) {
       const gh = (await ghRes.json()) as {
         name?: string;
@@ -48,6 +123,8 @@ export async function investigateUsername(rawInput: string): Promise<{
         subtitle: `${gh.public_repos ?? 0} repos • ${gh.followers ?? 0} seguidores`,
         avatarUrl: gh.avatar_url,
         source: 'GitHub API',
+        sourceUrl: gh.html_url,
+        confidence: 'confirmado',
         details: {
           bio: gh.bio ?? null,
           localizacao: gh.location ?? null,
@@ -62,6 +139,8 @@ export async function investigateUsername(rawInput: string): Promise<{
           relation: 'Nome no GitHub',
           avatarUrl: gh.avatar_url,
           source: 'GitHub API',
+          sourceUrl: gh.html_url,
+          confidence: 'provável',
         });
       }
       if (gh.blog?.trim() && gh.blog.includes('.')) {
@@ -71,6 +150,8 @@ export async function investigateUsername(rawInput: string): Promise<{
           value: gh.blog,
           relation: 'Site no perfil GitHub',
           source: 'GitHub API',
+          sourceUrl: gh.html_url,
+          confidence: 'confirmado',
         });
       }
     }
@@ -78,180 +159,148 @@ export async function investigateUsername(rawInput: string): Promise<{
     warnings.push('GitHub API indisponível.');
   }
 
-  // 2. Reddit Public JSON
-  try {
-    const rdRes = await fetchWithTimeout(
-      `https://www.reddit.com/user/${encodeURIComponent(username)}/about.json`,
-      {},
-      4000
-    );
-    if (rdRes.ok) {
-      const rd = (await rdRes.json()) as { data?: { name?: string; total_karma?: number; icon_img?: string } };
-      if (rd.data?.name) {
-        sourceSummary.push('Reddit');
-        discoveries.push({
-          type: 'social',
-          label: `Reddit: u/${rd.data.name}`,
-          value: `https://www.reddit.com/user/${rd.data.name}`,
-          relation: 'Perfil Reddit',
-          subtitle: `Karma: ${rd.data.total_karma ?? 0}`,
-          source: 'Reddit JSON',
-        });
-      }
-    }
-  } catch {
-    // Non-fatal
-  }
-
-  // 2b. Keybase Public Lookup (verified proofs)
-  try {
-    const kbRes = await fetchWithTimeout(
-      `https://keybase.io/_/api/1.0/user/lookup.json?usernames=${encodeURIComponent(username)}`,
-      {},
-      4000
-    );
-    if (kbRes.ok) {
-      const kb = (await kbRes.json()) as {
-        them?: Array<{
-          basics?: { username?: string };
-          profile?: { full_name?: string; location?: string };
-          proofs_summary?: { all?: Array<{ proof_type?: string; service_url?: string }> };
-        }>;
-      };
-      const person = kb.them?.[0];
-      if (person?.basics?.username) {
-        sourceSummary.push('Keybase');
-        discoveries.push({
-          type: 'social',
-          label: `Keybase: ${person.basics.username}`,
-          value: `https://keybase.io/${person.basics.username}`,
-          relation: 'Perfil Keybase',
-          subtitle: person.profile?.full_name || person.profile?.location || undefined,
-          source: 'Keybase API',
-        });
-      }
-    }
-  } catch {
-    // Non-fatal
-  }
-
-  // 2c. HackerNews Firebase API
-  try {
-    const hnRes = await fetchWithTimeout(
-      `https://hacker-news.firebaseio.com/v0/user/${encodeURIComponent(username)}.json`,
-      {},
-      3500
-    );
-    if (hnRes.ok) {
-      const hn = (await hnRes.json()) as { id?: string; karma?: number } | null;
-      if (hn?.id) {
-        sourceSummary.push('HackerNews');
-        discoveries.push({
-          type: 'social',
-          label: `HackerNews: ${hn.id}`,
-          value: `https://news.ycombinator.com/user?id=${hn.id}`,
-          relation: 'Perfil HackerNews',
-          subtitle: `Karma: ${hn.karma ?? 0}`,
-          source: 'HN API',
-        });
-      }
-    }
-  } catch {
-    // Non-fatal
-  }
-
-  // 2d. Bluesky Public AppView API
-  try {
-    const bskyRes = await fetchWithTimeout(
-      `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(username)}.bsky.social`,
-      {},
-      3000
-    );
-    if (bskyRes.ok) {
-      const bsky = (await bskyRes.json()) as {
-        handle?: string;
-        displayName?: string;
-        avatar?: string;
-        followersCount?: number;
-      };
-      if (bsky.handle) {
-        sourceSummary.push('Bluesky API');
-        discoveries.push({
-          type: 'social',
-          label: `Bluesky: @${bsky.handle}`,
-          value: `https://bsky.app/profile/${bsky.handle}`,
-          relation: 'Perfil Bluesky',
-          subtitle: `${bsky.displayName || ''} • ${bsky.followersCount ?? 0} seguidores`,
-          avatarUrl: bsky.avatar,
-          source: 'Bluesky API',
-          confidence: 'alta',
-        });
-      }
-    }
-  } catch {
-    // Non-fatal
-  }
-
-  // 3. WhatsMyName-style expanded existence probes (30+ public platforms)
-  const platforms = [
-    { name: 'Dev.to', url: `https://dev.to/${encodeURIComponent(username)}` },
-    { name: 'GitLab', url: `https://gitlab.com/${encodeURIComponent(username)}` },
-    { name: 'Linktree', url: `https://linktr.ee/${encodeURIComponent(username)}` },
-    { name: 'Telegram', url: `https://t.me/${encodeURIComponent(username)}` },
-    { name: 'PyPI', url: `https://pypi.org/user/${encodeURIComponent(username)}/` },
-    { name: 'npm', url: `https://www.npmjs.com/~${encodeURIComponent(username)}` },
-    { name: 'Medium', url: `https://medium.com/@${encodeURIComponent(username)}` },
-    { name: 'Behance', url: `https://www.behance.net/${encodeURIComponent(username)}` },
-    { name: 'Dribbble', url: `https://dribbble.com/${encodeURIComponent(username)}` },
-    { name: 'Vimeo', url: `https://vimeo.com/${encodeURIComponent(username)}` },
-    { name: 'SoundCloud', url: `https://soundcloud.com/${encodeURIComponent(username)}` },
-    { name: 'Twitch', url: `https://www.twitch.tv/${encodeURIComponent(username)}` },
-    { name: 'Steam', url: `https://steamcommunity.com/id/${encodeURIComponent(username)}` },
-    { name: 'Chess.com', url: `https://www.chess.com/member/${encodeURIComponent(username)}` },
-    { name: 'Lichess', url: `https://lichess.org/@/${encodeURIComponent(username)}` },
-    { name: 'CodePen', url: `https://codepen.io/${encodeURIComponent(username)}` },
-    { name: 'Replit', url: `https://replit.com/@${encodeURIComponent(username)}` },
-    { name: 'HuggingFace', url: `https://huggingface.co/${encodeURIComponent(username)}` },
-    { name: 'DockerHub', url: `https://hub.docker.com/u/${encodeURIComponent(username)}` },
-    { name: 'Kaggle', url: `https://www.kaggle.com/${encodeURIComponent(username)}` },
-    { name: 'Mastodon.social', url: `https://mastodon.social/@${encodeURIComponent(username)}` },
-    { name: 'WordPress', url: `https://${encodeURIComponent(username)}.wordpress.com` },
-    { name: 'Pastebin', url: `https://pastebin.com/u/${encodeURIComponent(username)}` },
-    { name: 'Bitbucket', url: `https://bitbucket.org/${encodeURIComponent(username)}/` },
-    { name: 'SourceForge', url: `https://sourceforge.net/u/${encodeURIComponent(username)}/profile/` },
-    { name: 'Flickr', url: `https://www.flickr.com/people/${encodeURIComponent(username)}/` },
-    { name: 'About.me', url: `https://about.me/${encodeURIComponent(username)}` },
-    { name: 'BuyMeACoffee', url: `https://www.buymeacoffee.com/${encodeURIComponent(username)}` },
-    { name: 'Ko-fi', url: `https://ko-fi.com/${encodeURIComponent(username)}` },
-    { name: 'Roblox', url: `https://www.roblox.com/user.aspx?username=${encodeURIComponent(username)}` },
-    { name: 'Spotify', url: `https://open.spotify.com/user/${encodeURIComponent(username)}` },
-  ];
-
-  const foundPlatforms: Array<{ name: string; url: string }> = [];
-  await Promise.allSettled(
-    platforms.map(async (p) => {
-      try {
-        const res = await fetchWithTimeout(p.url, { method: 'HEAD' }, 2500);
-        if (res.ok) {
-          foundPlatforms.push(p);
+  // 2. Reddit, Keybase, HackerNews & Bluesky
+  await Promise.allSettled([
+    (async () => {
+      const rdRes = await fetchWithTimeout(
+        `https://www.reddit.com/user/${encodeURIComponent(username)}/about.json`,
+        {},
+        3500
+      );
+      if (rdRes.ok) {
+        const rd = (await rdRes.json()) as { data?: { name?: string; total_karma?: number } };
+        if (rd.data?.name) {
+          sourceSummary.push('Reddit');
+          discoveries.push({
+            type: 'social',
+            label: `Reddit: u/${rd.data.name}`,
+            value: `https://www.reddit.com/user/${rd.data.name}`,
+            relation: 'Perfil Reddit',
+            subtitle: `Karma: ${rd.data.total_karma ?? 0}`,
+            source: 'Reddit JSON',
+            sourceUrl: `https://www.reddit.com/user/${rd.data.name}`,
+            confidence: 'confirmado',
+          });
         }
-      } catch {
-        // Ignore timeouts
       }
-    })
-  );
+    })(),
+    (async () => {
+      const kbRes = await fetchWithTimeout(
+        `https://keybase.io/_/api/1.0/user/lookup.json?usernames=${encodeURIComponent(username)}`,
+        {},
+        3500
+      );
+      if (kbRes.ok) {
+        const kb = (await kbRes.json()) as {
+          them?: Array<{ basics?: { username?: string }; profile?: { full_name?: string } }>;
+        };
+        const person = kb.them?.[0];
+        if (person?.basics?.username) {
+          sourceSummary.push('Keybase');
+          discoveries.push({
+            type: 'social',
+            label: `Keybase: ${person.basics.username}`,
+            value: `https://keybase.io/${person.basics.username}`,
+            relation: 'Perfil Keybase',
+            subtitle: person.profile?.full_name || undefined,
+            source: 'Keybase API',
+            sourceUrl: `https://keybase.io/${person.basics.username}`,
+            confidence: 'confirmado',
+          });
+        }
+      }
+    })(),
+    (async () => {
+      const hnRes = await fetchWithTimeout(
+        `https://hacker-news.firebaseio.com/v0/user/${encodeURIComponent(username)}.json`,
+        {},
+        3000
+      );
+      if (hnRes.ok) {
+        const hn = (await hnRes.json()) as { id?: string; karma?: number } | null;
+        if (hn?.id) {
+          sourceSummary.push('HackerNews');
+          discoveries.push({
+            type: 'social',
+            label: `HackerNews: ${hn.id}`,
+            value: `https://news.ycombinator.com/user?id=${hn.id}`,
+            relation: 'Perfil HackerNews',
+            subtitle: `Karma: ${hn.karma ?? 0}`,
+            source: 'HN API',
+            sourceUrl: `https://news.ycombinator.com/user?id=${hn.id}`,
+            confidence: 'confirmado',
+          });
+        }
+      }
+    })(),
+    (async () => {
+      const bskyRes = await fetchWithTimeout(
+        `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(username)}.bsky.social`,
+        {},
+        3000
+      );
+      if (bskyRes.ok) {
+        const bsky = (await bskyRes.json()) as {
+          handle?: string;
+          displayName?: string;
+          avatar?: string;
+          followersCount?: number;
+        };
+        if (bsky.handle) {
+          sourceSummary.push('Bluesky API');
+          discoveries.push({
+            type: 'social',
+            label: `Bluesky: @${bsky.handle}`,
+            value: `https://bsky.app/profile/${bsky.handle}`,
+            relation: 'Perfil Bluesky',
+            subtitle: `${bsky.displayName || ''} • ${bsky.followersCount ?? 0} seguidores`,
+            avatarUrl: bsky.avatar,
+            source: 'Bluesky API',
+            sourceUrl: `https://bsky.app/profile/${bsky.handle}`,
+            confidence: 'confirmado',
+          });
+        }
+      }
+    })(),
+  ]);
 
-  if (foundPlatforms.length > 0) {
-    sourceSummary.push(`WhatsMyName (${foundPlatforms.length}/${platforms.length} plataformas)`);
-    updatedDetails.plataformasEncontradas = foundPlatforms.map((p) => p.name).join(', ');
-    for (const p of foundPlatforms.slice(0, 8)) {
+  // 3. WhatsMyName Official Dataset (bounded concurrency = 15, timeout = 2200ms)
+  const wmnSites = await getWhatsMyNameSites();
+  const foundWmn: Array<{ name: string; url: string }> = [];
+
+  await runWithConcurrency(wmnSites, 15, async (site) => {
+    const checkUrl = site.uri_check.replace('{account}', encodeURIComponent(username));
+    try {
+      const res = await fetchWithTimeout(
+        checkUrl,
+        { method: site.e_string ? 'GET' : 'HEAD' },
+        2200
+      );
+      if (res.status === site.e_code) {
+        if (site.e_string) {
+          const text = (await res.text()).slice(0, 40000);
+          if (!text.includes(site.e_string)) return;
+          if (site.m_string && text.includes(site.m_string)) return;
+        }
+        foundWmn.push({ name: site.name, url: checkUrl });
+      }
+    } catch {
+      // Timeout or network error per site
+    }
+  });
+
+  if (foundWmn.length > 0) {
+    sourceSummary.push(`WhatsMyName (${foundWmn.length}/${wmnSites.length} sites)`);
+    updatedDetails.whatsMyNameEncontrados = foundWmn.map((p) => p.name).join(', ');
+    for (const p of foundWmn.slice(0, 8)) {
       discoveries.push({
         type: 'social',
         label: `${p.name}: @${username}`,
         value: p.url,
         relation: `Conta encontrada (${p.name})`,
-        source: 'WhatsMyName Probe',
-        confidence: 'media',
+        source: 'WhatsMyName',
+        sourceUrl: p.url,
+        confidence: 'provável',
       });
     }
   }

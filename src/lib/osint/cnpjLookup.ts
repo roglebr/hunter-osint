@@ -1,4 +1,4 @@
-import { DiscoveredEntity } from '../types';
+import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchWithTimeout, formatCNPJ, isValidCNPJ, onlyDigits } from './utils';
 
 interface BrasilApiCnpj {
@@ -22,7 +22,10 @@ interface BrasilApiCnpj {
   }>;
 }
 
-export async function investigateCNPJ(rawInput: string): Promise<{
+export async function investigateCNPJ(
+  rawInput: string,
+  apiKeys?: UserApiKeys
+): Promise<{
   discoveries: DiscoveredEntity[];
   sourceSummary: string[];
   updatedDetails: Record<string, string | number | boolean | null>;
@@ -121,7 +124,7 @@ export async function investigateCNPJ(rawInput: string): Promise<{
           relation: socio.qualificacao_socio || 'Sócio (QSA)',
           subtitle: socio.faixa_etaria ? `Faixa: ${socio.faixa_etaria}` : undefined,
           source: 'BrasilAPI QSA',
-          confidence: 'alta',
+          confidence: 'confirmado',
           details: {
             qualificacao: socio.qualificacao_socio ?? null,
             faixaEtaria: socio.faixa_etaria ?? null,
@@ -156,7 +159,7 @@ export async function investigateCNPJ(rawInput: string): Promise<{
               value: `Contrato ${c.numeroContrato || ''} • R$ ${c.valorGlobal ?? '--'}`,
               relation: 'Contrato Público (Compras.gov)',
               source: 'Dados Abertos Compras.gov',
-              confidence: 'alta',
+              confidence: 'confirmado',
             });
           }
         }
@@ -165,7 +168,42 @@ export async function investigateCNPJ(rawInput: string): Promise<{
       // Non-fatal
     }
 
-    // 3. Portal da Transparência / PNCP / Jusbrasil OSINT Pivots
+    // 3. Portal da Transparência (CEIS Sanções - Fase 2 com chave do usuário)
+    if (apiKeys?.transparenciaKey?.trim()) {
+      try {
+        const ceisRes = await fetchWithTimeout(
+          `https://api.portaldatransparencia.gov.br/api-de-dados/ceis?cnpjSancionado=${digits}&pagina=1`,
+          { headers: { 'chave-api-dados': apiKeys.transparenciaKey.trim() } },
+          4500
+        );
+        if (ceisRes.ok) {
+          const ceis = (await ceisRes.json()) as Array<{
+            tipoSancao?: { descricaoResumida?: string };
+            orgaoSancionador?: { nome?: string };
+          }>;
+          sourceSummary.push('Portal da Transparência (CEIS)');
+          updatedDetails.sancoesCeis = ceis.length;
+          if (ceis.length > 0) {
+            discoveries.push({
+              type: 'breach',
+              label: `CEIS: ${ceis.length} sanção(ões)`,
+              value: ceis[0]?.tipoSancao?.descricaoResumida || 'Sanção administrativa',
+              relation: 'Sanção CEIS',
+              subtitle: ceis[0]?.orgaoSancionador?.nome,
+              source: 'Portal da Transparência API',
+              sourceUrl: `https://portaldatransparencia.gov.br/busca?termo=${digits}`,
+              confidence: 'confirmado',
+            });
+          }
+        }
+      } catch {
+        warnings.push('Portal da Transparência: erro ao consultar CEIS.');
+      }
+    } else {
+      warnings.push('Portal da Transparência (API): configure a chave em Configurações.');
+    }
+
+    // 4. Portal da Transparência / PNCP Pivots
     discoveries.push(
       {
         type: 'social',
@@ -173,7 +211,7 @@ export async function investigateCNPJ(rawInput: string): Promise<{
         value: `https://portaldatransparencia.gov.br/busca?termo=${digits}`,
         relation: 'Pivô Transparência BR',
         source: 'OSINT Pivot',
-        confidence: 'media',
+        confidence: 'provável',
       },
       {
         type: 'social',
@@ -181,7 +219,7 @@ export async function investigateCNPJ(rawInput: string): Promise<{
         value: `https://pncp.gov.br/app/contratos?q=${digits}`,
         relation: 'Pivô PNCP',
         source: 'OSINT Pivot',
-        confidence: 'media',
+        confidence: 'provável',
       }
     );
   } catch {

@@ -5,52 +5,59 @@ function getStorageKey(userId: string): string {
 }
 
 function createInitialBoards(): InvestigationBoard[] {
-  return [
-    {
-      id: 'demo-registro-br',
-      title: 'Exemplo: Infraestrutura Registro.br',
-      description:
-        'Quadro demonstrativo no seu ambiente individual conectando domínio .br e CNPJ.',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      nodes: [
-        {
-          id: 'n-domain-1',
-          type: 'entity',
-          position: { x: 100, y: 180 },
-          data: {
-            label: 'registro.br',
-            value: 'registro.br',
-            type: 'domain',
-            subtitle: 'Clique em Investigar para expandir ao vivo',
-            source: 'Entrada Inicial',
-          },
-        },
-        {
-          id: 'n-cnpj-1',
-          type: 'entity',
-          position: { x: 460, y: 120 },
-          data: {
-            label: '05.506.560/0001-36',
-            value: '05.506.560/0001-36',
-            type: 'cnpj',
-            subtitle: 'NIC.br — Núcleo de Informação e Coordenação',
-            source: 'RDAP Registro.br',
-          },
-        },
-      ],
-      edges: [
-        {
-          id: 'e-1',
-          source: 'n-domain-1',
-          target: 'n-cnpj-1',
-          label: 'CNPJ Titular',
-          animated: true,
-        },
-      ],
-    },
-  ];
+  return [PUBLIC_DEMO_BOARD];
 }
+
+export const PUBLIC_DEMO_BOARD: InvestigationBoard = {
+  id: 'demo-registro-br',
+  title: 'Demonstração Pública: Infraestrutura Registro.br',
+  description:
+    'Quadro de demonstração pública (sem login) com dados de exemplo marcados como demonstração.',
+  isPublicDemo: true,
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+  nodes: [
+    {
+      id: 'n-domain-1',
+      type: 'entity',
+      position: { x: 100, y: 180 },
+      data: {
+        label: 'registro.br (Demo)',
+        value: 'registro.br',
+        normalizedValue: 'registro.br',
+        type: 'domain',
+        subtitle: 'Clique em Investigar para testar a demonstração',
+        source: 'Demonstração Pública',
+        confidence: 'provável',
+        isMock: true,
+      },
+    },
+    {
+      id: 'n-cnpj-1',
+      type: 'entity',
+      position: { x: 460, y: 120 },
+      data: {
+        label: '05.506.560/0001-36 (Demo)',
+        value: '05.506.560/0001-36',
+        normalizedValue: '05506560000136',
+        type: 'cnpj',
+        subtitle: 'NIC.br — Exemplo de Demonstração',
+        source: 'Demonstração Pública',
+        confidence: 'provável',
+        isMock: true,
+      },
+    },
+  ],
+  edges: [
+    {
+      id: 'e-1',
+      source: 'n-domain-1',
+      target: 'n-cnpj-1',
+      label: 'CNPJ Titular (Demo)',
+      animated: true,
+    },
+  ],
+};
 
 export function loadBoards(userId: string): InvestigationBoard[] {
   if (typeof window === 'undefined' || !userId) return [];

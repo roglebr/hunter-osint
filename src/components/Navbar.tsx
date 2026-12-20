@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { BookOpen, LayoutGrid, LogIn, LogOut, Network, User } from 'lucide-react';
+import { BookOpen, KeyRound, LayoutGrid, LogIn, LogOut, Network, User } from 'lucide-react';
 import { useAuth } from '@/lib/useAuth';
 
 interface NavbarProps {
@@ -75,6 +75,13 @@ export function Navbar({ lang = 'pt', onToggleLang, showBoardLink = true }: Navb
 
           {user ? (
             <div className="flex items-center gap-2">
+              <Link
+                href="/configuracoes"
+                className="hidden sm:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+                title="Configurações de API"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+              </Link>
               <span
                 className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-300"
                 title={user.email}

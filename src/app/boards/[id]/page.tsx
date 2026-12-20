@@ -2,9 +2,9 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { BoardWorkspace } from '@/components/BoardWorkspace';
-import { getBoardById } from '@/lib/boardsStore';
+import { getBoardById, PUBLIC_DEMO_BOARD } from '@/lib/boardsStore';
 import { InvestigationBoard } from '@/lib/types';
 import { useAuth } from '@/lib/useAuth';
 
@@ -27,17 +27,30 @@ function LoadingRadar() {
 
 function BoardDetailContent() {
   const params = useParams<{ id: string }>();
-  const { user, loading } = useAuth({ requireAuth: true });
+  const router = useRouter();
+  const isDemoRoute = params?.id === 'demo-registro-br';
+  const { user, loading } = useAuth({ requireAuth: false });
   const [board, setBoard] = useState<InvestigationBoard | null | undefined>(undefined);
 
   useEffect(() => {
+    if (loading) return;
     const id = params?.id;
-    if (!id || !user?.userId) return;
+    if (!id) return;
+
+    if (!user) {
+      if (isDemoRoute) {
+        setBoard(PUBLIC_DEMO_BOARD);
+      } else {
+        router.replace('/login');
+      }
+      return;
+    }
+
     const found = getBoardById(id, user.userId);
     setBoard(found ?? null);
-  }, [params?.id, user?.userId]);
+  }, [params?.id, user, loading, isDemoRoute, router]);
 
-  if (loading || !user || board === undefined) {
+  if (loading || board === undefined) {
     return <LoadingRadar />;
   }
 
@@ -58,7 +71,7 @@ function BoardDetailContent() {
     );
   }
 
-  return <BoardWorkspace initialBoard={board} userId={user.userId} />;
+  return <BoardWorkspace initialBoard={board} userId={user?.userId} />;
 }
 
 export default function BoardDetailPage() {

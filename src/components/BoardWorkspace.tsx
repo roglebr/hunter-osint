@@ -17,23 +17,31 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import exifr from 'exifr';
+import { toPng } from 'html-to-image';
+import Tesseract from 'tesseract.js';
 import {
   ArrowLeft,
   BookOpen,
   Download,
+  FileSpreadsheet,
+  History,
   Image as ImageIcon,
+  KeyRound,
   Network,
   Plus,
+  Printer,
   Search,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { EntityNode } from '@/components/EntityNode';
+import { loadUserApiKeys } from '@/lib/apiKeysStore';
 import { upsertBoard } from '@/lib/boardsStore';
 import { ENTITY_CONFIG, STARTER_TYPES } from '@/lib/entityConfig';
 import {
   EntityType,
+  ExpansionHistoryEntry,
   GraphEdge,
   GraphNode,
   InvestigateResponse,
@@ -43,16 +51,32 @@ import {
 
 interface BoardWorkspaceProps {
   initialBoard: InvestigationBoard;
-  userId: string;
+  userId?: string;
+}
+
+function normalizeClientValue(type: EntityType, val: string): string {
+  const v = val.trim();
+  if (type === 'domain') {
+    return v.toLowerCase().replace(/^https?:\/\//, '').split('/')[0].replace(/^www\./, '');
+  }
+  if (type === 'username') return v.replace(/^@/, '').toLowerCase();
+  if (['cpf', 'cnpj', 'cep', 'processo', 'phone'].includes(type)) {
+    return v.replace(/\D/g, '') || v.toLowerCase();
+  }
+  return v.toLowerCase();
 }
 
 export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
+  const isDemoGuest = Boolean(initialBoard.isPublicDemo && !userId);
   const [boardTitle, setBoardTitle] = useState(initialBoard.title);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<InvestigationNodeData>>(
     initialBoard.nodes as Node<InvestigationNodeData>[]
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(
     initialBoard.edges as Edge[]
+  );
+  const [history, setHistory] = useState<ExpansionHistoryEntry[]>(
+    initialBoard.history ?? []
   );
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -62,15 +86,19 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
   const [starterType, setStarterType] = useState<EntityType>('domain');
   const [starterValue, setStarterValue] = useState('');
   const [showAddPanel, setShowAddPanel] = useState(initialBoard.nodes.length === 0);
+  const [showHistoryPanel, setShowHistoryPanel] = useState(false);
+  const [ocrLoading, setOcrLoading] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
     text: string;
     tone: 'info' | 'warn';
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
 
-  // Persist changes to localStorage
+  // Persist changes to user's isolated localStorage (skip for guest demo)
   useEffect(() => {
+    if (!userId) return;
     const cleanNodes: GraphNode[] = nodes.map((n) => {
       const { onInvestigate: _cb, investigatingId: _iid, ...restData } =
         n.data as InvestigationNodeData & {
@@ -99,10 +127,11 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
         title: boardTitle,
         nodes: cleanNodes,
         edges: cleanEdges,
+        history,
       },
       userId
     );
-  }, [nodes, edges, boardTitle, initialBoard, userId]);
+  }, [nodes, edges, history, boardTitle, initialBoard, userId]);
 
   const handleInvestigateNode = useCallback(
     async (nodeId: string) => {
@@ -113,31 +142,84 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
       setStatusBanner(null);
 
       try {
-        const res = await fetch('/api/investigate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            type: targetNode.data.type,
-            value: targetNode.data.value,
-            includeMockFallback,
-          }),
-        });
+        let data: InvestigateResponse;
 
-        const data = (await res.json()) as InvestigateResponse & { error?: string };
-        if (!res.ok) {
-          setStatusBanner({
-            text: data.error || 'Falha ao consultar fontes OSINT.',
-            tone: 'warn',
+        if (isDemoGuest) {
+          // Public demo without login: deterministic example data marked as DEMONSTRAÇÃO
+          const now = new Date().toISOString();
+          data = {
+            query: {
+              type: targetNode.data.type,
+              value: targetNode.data.value,
+              normalizedValue: normalizeClientValue(
+                targetNode.data.type,
+                targetNode.data.value
+              ),
+            },
+            sourceSummary: ['Modo Demonstração Pública'],
+            discoveries: [
+              {
+                type: 'ip',
+                label: '200.160.2.3 (Demo)',
+                value: '200.160.2.3',
+                normalizedValue: '200.160.2.3',
+                relation: 'Registro A (Demo)',
+                source: 'Demonstração',
+                confidence: 'possível',
+                fetchedAt: now,
+                isMock: true,
+              },
+              {
+                type: 'email',
+                label: 'contato.demo@registro.br',
+                value: 'contato.demo@registro.br',
+                normalizedValue: 'contato.demo@registro.br',
+                relation: 'Contato RDAP (Demo)',
+                source: 'Demonstração',
+                confidence: 'possível',
+                fetchedAt: now,
+                isMock: true,
+              },
+            ],
+            warnings: ['Demonstração pública: faça login para consultas reais ao vivo.'],
+            fetchedAt: now,
+          };
+        } else {
+          const apiKeys = userId ? loadUserApiKeys(userId) : {};
+          const res = await fetch('/api/investigate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: targetNode.data.type,
+              value: targetNode.data.value,
+              includeMockFallback,
+              apiKeys,
+            }),
           });
-          return;
+
+          const json = (await res.json()) as InvestigateResponse & { error?: string };
+          if (!res.ok) {
+            setStatusBanner({
+              text: json.error || 'sem resultado/fonte indisponível',
+              tone: 'warn',
+            });
+            return;
+          }
+          data = json;
         }
 
-        // Mark source node as investigated & merge details
-        setNodes((prev) => {
-          const existingKeys = new Set(
-            prev.map((n) => `${n.data.type}:${String(n.data.value).toLowerCase()}`)
-          );
+        let addedCount = 0;
 
+        setNodes((prev) => {
+          const existingMap = new Map<string, Node<InvestigationNodeData>>();
+          for (const n of prev) {
+            const norm =
+              n.data.normalizedValue ||
+              normalizeClientValue(n.data.type, String(n.data.value));
+            existingMap.set(`${n.data.type}:${norm}`, n);
+          }
+
+          const noResults = data.discoveries.length === 0;
           const updatedPrev = prev.map((n) =>
             n.id === nodeId
               ? {
@@ -145,6 +227,13 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
                   data: {
                     ...n.data,
                     investigated: true,
+                    normalizedValue:
+                      n.data.normalizedValue ||
+                      normalizeClientValue(n.data.type, String(n.data.value)),
+                    subtitle: noResults
+                      ? 'sem resultado/fonte indisponível'
+                      : n.data.subtitle,
+                    fetchedAt: data.fetchedAt || new Date().toISOString(),
                     details: {
                       ...(n.data.details ?? {}),
                       ...(data.updatedSourceDetails ?? {}),
@@ -159,32 +248,37 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
           const totalNew = data.discoveries.length;
 
           data.discoveries.forEach((disc, idx) => {
-            const key = `${disc.type}:${disc.value.toLowerCase()}`;
-            const existing = updatedPrev.find(
-              (n) => `${n.data.type}:${String(n.data.value).toLowerCase()}` === key
-            );
+            const norm =
+              disc.normalizedValue || normalizeClientValue(disc.type, disc.value);
+            const key = `${disc.type}:${norm}`;
+            const existing = existingMap.get(key);
 
             if (existing) {
-              if (existing.id !== nodeId) {
-                newEdges.push({
-                  id: `e-${nodeId}-${existing.id}-${Date.now()}-${idx}`,
-                  source: nodeId,
-                  target: existing.id,
-                  label: disc.relation,
-                  style: { stroke: '#3b82f6' },
-                  labelStyle: { fill: '#a1a1aa', fontSize: 10 },
-                });
-              }
+              // Deduplication: do not duplicate node or edge if edge already exists
+              setEdges((ePrev) => {
+                const hasEdge = ePrev.some(
+                  (e) => e.source === nodeId && e.target === existing.id
+                );
+                if (hasEdge || existing.id === nodeId) return ePrev;
+                return [
+                  ...ePrev,
+                  {
+                    id: `e-${nodeId}-${existing.id}`,
+                    source: nodeId,
+                    target: existing.id,
+                    label: disc.relation,
+                    style: { stroke: '#3b82f6' },
+                    labelStyle: { fill: '#a1a1aa', fontSize: 10 },
+                  },
+                ];
+              });
               return;
             }
-
-            if (existingKeys.has(key)) return;
-            existingKeys.add(key);
 
             const newId = `node-${Date.now()}-${idx}`;
             const yOffset = (idx - (totalNew - 1) / 2) * 145;
 
-            newNodes.push({
+            const createdNode: Node<InvestigationNodeData> = {
               id: newId,
               type: 'entity',
               position: {
@@ -194,16 +288,22 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
               data: {
                 label: disc.label,
                 value: disc.value,
+                normalizedValue: norm,
                 type: disc.type,
                 subtitle: disc.subtitle,
                 source: disc.source,
-                confidence: disc.confidence,
-                fetchedAt: disc.fetchedAt,
+                sourceUrl: disc.sourceUrl,
+                confidence: disc.confidence ?? 'confirmado',
+                fetchedAt: disc.fetchedAt || new Date().toISOString(),
                 avatarUrl: disc.avatarUrl,
                 isMock: disc.isMock,
                 details: disc.details,
               },
-            });
+            };
+
+            existingMap.set(key, createdNode);
+            newNodes.push(createdNode);
+            addedCount++;
 
             newEdges.push({
               id: `e-${nodeId}-${newId}`,
@@ -221,12 +321,28 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
             setEdges((ePrev) => [...ePrev, ...newEdges]);
           }
 
+          setHistory((hPrev) => [
+            {
+              id: `hist-${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              nodeId,
+              nodeLabel: targetNode.data.label,
+              nodeType: targetNode.data.type,
+              sources: data.sourceSummary,
+              addedCount: newNodes.length,
+              cached: data.cached,
+              warnings: data.warnings,
+            },
+            ...hPrev.slice(0, 49),
+          ]);
+
           const msgParts = [];
           if (newNodes.length > 0) {
             msgParts.push(`${newNodes.length} nova(s) entidade(s) conectada(s)`);
           } else {
-            msgParts.push('Nenhuma nova entidade encontrada');
+            msgParts.push('sem resultado/fonte indisponível (ou já conectado)');
           }
+          if (data.cached) msgParts.push('Cache 24h');
           if (data.sourceSummary.length > 0) {
             msgParts.push(`Fontes: ${data.sourceSummary.join(', ')}`);
           }
@@ -236,24 +352,23 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
 
           setStatusBanner({
             text: msgParts.join(' • '),
-            tone: data.warnings?.length && newNodes.length === 0 ? 'warn' : 'info',
+            tone: newNodes.length === 0 ? 'warn' : 'info',
           });
 
           return [...updatedPrev, ...newNodes];
         });
       } catch {
         setStatusBanner({
-          text: 'Erro de rede ao executar investigação.',
+          text: 'sem resultado/fonte indisponível (erro de rede).',
           tone: 'warn',
         });
       } finally {
         setInvestigatingId(null);
       }
     },
-    [nodes, includeMockFallback, setNodes, setEdges]
+    [nodes, includeMockFallback, isDemoGuest, userId, setNodes, setEdges]
   );
 
-  // Inject callbacks into nodes for EntityNode
   const nodesWithCallbacks = useMemo(
     () =>
       nodes.map((n) => ({
@@ -272,13 +387,7 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
   const onConnect = useCallback(
     (connection: Connection) => {
       setEdges((eds) =>
-        addEdge(
-          {
-            ...connection,
-            style: { stroke: '#52525b' },
-          },
-          eds
-        )
+        addEdge({ ...connection, style: { stroke: '#52525b' } }, eds)
       );
     },
     [setEdges]
@@ -288,6 +397,18 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     e.preventDefault();
     const val = starterValue.trim();
     if (!val) return;
+    const norm = normalizeClientValue(starterType, val);
+    const dup = nodes.find(
+      (n) =>
+        n.data.type === starterType &&
+        (n.data.normalizedValue || normalizeClientValue(n.data.type, n.data.value)) === norm
+    );
+    if (dup) {
+      setSelectedNodeId(dup.id);
+      setStatusBanner({ text: 'Entidade já existe no quadro (deduplicada).', tone: 'info' });
+      setShowAddPanel(false);
+      return;
+    }
 
     const newNode: Node<InvestigationNodeData> = {
       id: `node-${Date.now()}`,
@@ -299,9 +420,12 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
       data: {
         label: starterType === 'username' ? `@${val.replace(/^@/, '')}` : val,
         value: val,
+        normalizedValue: norm,
         type: starterType,
         subtitle: 'Clique em Investigar para expandir',
         source: 'Entrada Manual',
+        confidence: 'confirmado',
+        fetchedAt: new Date().toISOString(),
       },
     };
 
@@ -311,9 +435,11 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     setSelectedNodeId(newNode.id);
   }
 
-  async function handleExifUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    setOcrLoading(true);
+    setStatusBanner({ text: `Analisando EXIF e OCR local de ${file.name}...`, tone: 'info' });
 
     try {
       const buf = await file.arrayBuffer();
@@ -322,42 +448,50 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
         .map((b) => b.toString(16).padStart(2, '0'))
         .join('');
 
-      const exifData = await exifr.parse(file, { gps: true });
+      const exifData = await exifr.parse(file, { gps: true }).catch(() => null);
+      let ocrText = '';
+      try {
+        const ocrRes = await Tesseract.recognize(file, 'por+eng');
+        ocrText = ocrRes.data?.text?.trim().slice(0, 300) || '';
+      } catch {
+        // OCR optional fallback
+      }
+
       const details: Record<string, string | number | boolean | null> = {
         arquivo: file.name,
         tamanhoKB: Math.round(file.size / 1024),
         tipoMime: file.type || 'desconhecido',
         sha256: sha256.slice(0, 24) + '...',
-        buscaReversaGoogle: 'https://lens.google.com/',
-        buscaReversaYandex: 'https://yandex.com/images/',
-        buscaReversaTinEye: 'https://tineye.com/',
+        ocrTexto: ocrText || 'Nenhum texto legível detectado',
+        buscaGoogleLens: 'https://lens.google.com/',
+        buscaYandex: 'https://yandex.com/images/',
+        buscaBing: 'https://www.bing.com/visualsearch',
       };
 
       if (exifData) {
         if (exifData.Make) details.fabricante = String(exifData.Make);
         if (exifData.Model) details.modeloCamera = String(exifData.Model);
         if (exifData.Software) details.software = String(exifData.Software);
-        if (exifData.DateTimeOriginal) {
-          details.dataOriginal = String(exifData.DateTimeOriginal);
-        }
+        if (exifData.DateTimeOriginal) details.dataOriginal = String(exifData.DateTimeOriginal);
         if (typeof exifData.latitude === 'number' && typeof exifData.longitude === 'number') {
           details.gps = `${exifData.latitude.toFixed(6)}, ${exifData.longitude.toFixed(6)}`;
         }
       }
 
       const newNode: Node<InvestigationNodeData> = {
-        id: `node-exif-${Date.now()}`,
+        id: `node-img-${Date.now()}`,
         type: 'entity',
         position: { x: 220, y: 220 },
         data: {
           label: `Imagem: ${file.name}`,
           value: file.name,
+          normalizedValue: sha256,
           type: 'metadata',
           subtitle: details.modeloCamera
             ? `${details.fabricante ?? ''} ${details.modeloCamera}`
-            : 'EXIF + Busca Reversa disponíveis',
-          source: 'exifr + SHA-256 (Local)',
-          confidence: 'alta',
+            : 'EXIF + OCR + Busca Reversa',
+          source: 'exifr + Tesseract OCR',
+          confidence: 'confirmado',
           fetchedAt: new Date().toISOString(),
           details,
         },
@@ -366,24 +500,23 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
       setNodes((prev) => [...prev, newNode]);
       setSelectedNodeId(newNode.id);
       setStatusBanner({
-        text: exifData
-          ? `Metadados EXIF extraídos de ${file.name}.`
-          : `${file.name} não possui tags EXIF (comum em imagens reprocessadas pelo WhatsApp/Instagram).`,
+        text: `Imagem analisada (EXIF + OCR local concluído).`,
         tone: 'info',
       });
     } catch {
       setStatusBanner({
-        text: 'Não foi possível ler metadados deste arquivo.',
+        text: 'Não foi possível processar esta imagem.',
         tone: 'warn',
       });
     } finally {
+      setOcrLoading(false);
       e.target.value = '';
     }
   }
 
   function handleExportJson() {
     const blob = new Blob(
-      [JSON.stringify({ title: boardTitle, nodes, edges }, null, 2)],
+      [JSON.stringify({ title: boardTitle, nodes, edges, history }, null, 2)],
       { type: 'application/json' }
     );
     const url = URL.createObjectURL(blob);
@@ -392,6 +525,53 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     a.download = `${boardTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  function handleExportCsv() {
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = [
+      ['registro', 'id', 'tipo', 'rotulo', 'valor_normalizado', 'fonte', 'url_fonte', 'confianca', 'data_hora'].join(','),
+      ...nodes.map((n) =>
+        [
+          'NO',
+          n.id,
+          n.data.type,
+          n.data.label,
+          n.data.normalizedValue || n.data.value,
+          n.data.source || '',
+          n.data.sourceUrl || '',
+          n.data.confidence || '',
+          n.data.fetchedAt || '',
+        ]
+          .map(esc)
+          .join(',')
+      ),
+      ...edges.map((e) =>
+        ['ARESTA', e.id, 'relacao', e.label || '', `${e.source} -> ${e.target}`, '', '', '', '']
+          .map(esc)
+          .join(',')
+      ),
+    ];
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${boardTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleExportPng() {
+    if (!canvasRef.current) return;
+    try {
+      const dataUrl = await toPng(canvasRef.current, { backgroundColor: '#09090b' });
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `${boardTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+      a.click();
+    } catch {
+      window.print();
+    }
   }
 
   function handleDeleteSelected() {
@@ -409,9 +589,9 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     <div className="flex h-screen w-screen flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
       {/* Top Workspace Header */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-950 px-4">
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <Link
-            href="/boards"
+            href={isDemoGuest ? '/' : '/boards'}
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -421,83 +601,128 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
           <span className="font-display text-sm sm:text-base text-white tracking-wider">
             HUNTER
           </span>
+          {isDemoGuest && (
+            <span className="rounded-full bg-amber-500/20 border border-amber-500/40 px-2 py-0.5 text-[10px] font-mono text-amber-300">
+              DEMO PÚBLICA
+            </span>
+          )}
           <span className="text-zinc-700">|</span>
 
           <input
             type="text"
             value={boardTitle}
             onChange={(e) => setBoardTitle(e.target.value)}
-            className="min-w-0 max-w-xs truncate rounded-md bg-transparent px-2 py-1 text-sm font-medium text-zinc-200 hover:bg-zinc-900 focus:bg-zinc-900 focus:outline-none"
+            className="min-w-0 max-w-[180px] sm:max-w-xs truncate rounded-md bg-transparent px-2 py-1 text-sm font-medium text-zinc-200 hover:bg-zinc-900 focus:bg-zinc-900 focus:outline-none"
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <label className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-[11px] text-zinc-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={includeMockFallback}
-              onChange={(e) => setIncludeMockFallback(e.target.checked)}
-              className="accent-blue-500"
-            />
-            Modo Demo (CPF/Tel)
-          </label>
+        <div className="flex items-center gap-1.5">
+          {!isDemoGuest && (
+            <label className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-[11px] text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeMockFallback}
+                onChange={(e) => setIncludeMockFallback(e.target.checked)}
+                className="accent-blue-500"
+              />
+              Demo CPF/Tel
+            </label>
+          )}
 
           <button
             type="button"
             onClick={() => setShowAddPanel((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 transition"
+            className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 transition"
           >
             <Plus className="h-3.5 w-3.5" />
-            Adicionar Nó
+            <span className="hidden sm:inline">Nó</span>
           </button>
 
           <button
             type="button"
+            disabled={ocrLoading}
             onClick={() => fileInputRef.current?.click()}
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:text-white transition"
-            title="Extrair metadados EXIF de imagem"
+            className="hidden sm:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+            title="EXIF + OCR + Busca Reversa de Imagem"
           >
             <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
-            EXIF
+            {ocrLoading ? 'OCR...' : 'Imagem'}
           </button>
           <input
             ref={fileInputRef}
             type="file"
             accept="image/*"
-            onChange={handleExifUpload}
+            onChange={handleImageUpload}
             className="hidden"
           />
 
           <button
             type="button"
+            onClick={() => setShowHistoryPanel((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+            title="Histórico de expansões"
+          >
+            <History className="h-3.5 w-3.5 text-purple-400" />
+          </button>
+
+          <button
+            type="button"
             onClick={handleExportJson}
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:text-white transition"
-            title="Exportar quadro em JSON"
+            className="hidden md:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+            title="Exportar JSON"
           >
             <Download className="h-3.5 w-3.5" />
           </button>
 
-          <Link
-            href="/tools"
-            className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:text-white transition"
-            title="Ferramentas de Rede OSINT"
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="hidden md:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+            title="Exportar CSV"
           >
-            <Network className="h-3.5 w-3.5 text-cyan-400" />
-            <span className="hidden lg:inline">Rede</span>
-          </Link>
+            <FileSpreadsheet className="h-3.5 w-3.5 text-lime-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPng}
+            className="hidden lg:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+            title="Exportar Imagem PNG / PDF"
+          >
+            <Printer className="h-3.5 w-3.5 text-amber-400" />
+          </button>
+
+          {!isDemoGuest && (
+            <>
+              <Link
+                href="/configuracoes"
+                className="hidden sm:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+                title="Configurações de API (Fase 2)"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+              </Link>
+              <Link
+                href="/tools"
+                className="hidden sm:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+                title="Ferramentas de Rede"
+              >
+                <Network className="h-3.5 w-3.5 text-cyan-400" />
+              </Link>
+            </>
+          )}
 
           <Link
             href="/docs"
-            className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+            className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+            title="Guias OSINT"
           >
             <BookOpen className="h-3.5 w-3.5 text-blue-400" />
-            <span className="hidden lg:inline">Guias</span>
           </Link>
         </div>
       </header>
 
       {/* Main Canvas Area */}
-      <div className="relative flex-1 bg-grid-osint">
+      <div ref={canvasRef} className="relative flex-1 bg-grid-osint">
         <ReactFlow
           nodes={nodesWithCallbacks}
           edges={edges}
@@ -514,7 +739,6 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
           <MiniMap nodeStrokeWidth={3} zoomable pannable />
         </ReactFlow>
 
-        {/* Status Toast */}
         {statusBanner && (
           <div
             className={`absolute top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-full border px-4 py-2 text-xs shadow-xl backdrop-blur ${
@@ -534,7 +758,6 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
           </div>
         )}
 
-        {/* Onboarding / Add Entity Floating Panel */}
         {showAddPanel && (
           <div className="absolute top-4 left-4 z-20 w-80 rounded-2xl border border-zinc-800 bg-zinc-900/95 p-4 shadow-2xl backdrop-blur">
             <div className="flex items-center justify-between">
@@ -594,7 +817,45 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
           </div>
         )}
 
-        {/* Right Node Inspector Drawer */}
+        {showHistoryPanel && (
+          <aside className="absolute bottom-4 left-4 z-20 w-80 max-h-72 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-900/95 p-4 shadow-2xl backdrop-blur">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+              <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                <History className="h-3.5 w-3.5 text-purple-400" />
+                Histórico de Expansões ({history.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowHistoryPanel(false)}
+                className="text-zinc-500 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-2 space-y-2">
+              {history.length === 0 ? (
+                <p className="text-xs text-zinc-500">Nenhuma expansão registrada ainda.</p>
+              ) : (
+                history.map((h) => (
+                  <div
+                    key={h.id}
+                    className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-2.5 text-[11px]"
+                  >
+                    <div className="flex justify-between text-zinc-400 font-mono">
+                      <span>{h.nodeLabel}</span>
+                      <span>+{h.addedCount}</span>
+                    </div>
+                    <p className="text-zinc-500 mt-0.5">
+                      {new Date(h.timestamp).toLocaleTimeString('pt-BR')} •{' '}
+                      {h.sources.join(', ') || 'sem fonte'}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+          </aside>
+        )}
+
         {selectedNode && (
           <aside className="absolute top-4 right-4 z-20 w-80 rounded-2xl border border-zinc-800 bg-zinc-900/95 p-4 shadow-2xl backdrop-blur">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
@@ -634,7 +895,7 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
               {selectedNode.data.subtitle && (
                 <p className="text-xs text-zinc-400">{selectedNode.data.subtitle}</p>
               )}
-              <div className="flex flex-wrap gap-2 pt-1 text-[10px] font-mono text-zinc-400">
+              <div className="flex flex-wrap gap-1.5 pt-1 text-[10px] font-mono text-zinc-400">
                 {selectedNode.data.source && (
                   <span className="rounded bg-zinc-800 px-2 py-0.5">
                     Fonte: {selectedNode.data.source}
@@ -642,7 +903,7 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
                 )}
                 {selectedNode.data.confidence && (
                   <span className="rounded bg-zinc-800 px-2 py-0.5 uppercase">
-                    Confiança: {selectedNode.data.confidence}
+                    {selectedNode.data.confidence}
                   </span>
                 )}
                 {selectedNode.data.fetchedAt && (
@@ -661,12 +922,23 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
                   </p>
                   {Object.entries(selectedNode.data.details).map(([k, v]) => {
                     if (v === null || v === undefined || v === '') return null;
+                    const strVal = String(v);
+                    const isLink = /^https?:\/\//i.test(strVal);
                     return (
                       <div key={k} className="flex justify-between gap-2 text-xs">
                         <span className="text-zinc-500 font-mono">{k}:</span>
-                        <span className="text-zinc-200 text-right break-all">
-                          {String(v)}
-                        </span>
+                        {isLink ? (
+                          <a
+                            href={strVal}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-blue-400 hover:underline text-right"
+                          >
+                            Abrir ↗
+                          </a>
+                        ) : (
+                          <span className="text-zinc-200 text-right break-all">{strVal}</span>
+                        )}
                       </div>
                     );
                   })}

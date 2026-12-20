@@ -1,11 +1,21 @@
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth';
+import {
+  getCachedInvestigation,
+  normalizeEntityValue,
+  setCachedInvestigation,
+} from '@/lib/osint/cache';
 import { investigateCEP } from '@/lib/osint/cepLookup';
 import { investigateCNPJ } from '@/lib/osint/cnpjLookup';
 import { investigateCPF } from '@/lib/osint/cpfLookup';
 import { investigateDomain } from '@/lib/osint/domainLookup';
 import { investigateEmail } from '@/lib/osint/emailLookup';
-import { investigateCompany, investigateIP, investigateName } from '@/lib/osint/ipAndNameLookup';
+import {
+  investigateCompany,
+  investigateIP,
+  investigateName,
+} from '@/lib/osint/ipAndNameLookup';
 import { investigatePhone } from '@/lib/osint/phoneLookup';
 import { investigateProcessoCNJ } from '@/lib/osint/processoLookup';
 import { investigateUsername } from '@/lib/osint/usernameLookup';
@@ -19,13 +29,26 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = (await req.json()) as InvestigateRequest;
-    const { type, value, includeMockFallback = false } = body;
+    const { type, value, includeMockFallback = false, apiKeys } = body;
 
     if (!type || !value?.trim()) {
       return NextResponse.json(
         { error: 'Informe o tipo e o valor para investigar.' },
         { status: 400 }
       );
+    }
+
+    const normalizedValue = normalizeEntityValue(type, value);
+    const keyFingerprint = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(apiKeys ?? {}) + String(includeMockFallback))
+      .digest('hex')
+      .slice(0, 8);
+    const cacheKey = `${type}:${normalizedValue}:${keyFingerprint}`;
+
+    const cached = getCachedInvestigation(cacheKey);
+    if (cached) {
+      return NextResponse.json(cached);
     }
 
     let result: {
@@ -37,16 +60,16 @@ export async function POST(req: NextRequest) {
 
     switch (type) {
       case 'domain':
-        result = await investigateDomain(value);
+        result = await investigateDomain(value, apiKeys);
         break;
       case 'cnpj':
-        result = await investigateCNPJ(value);
+        result = await investigateCNPJ(value, apiKeys);
         break;
       case 'cep':
         result = await investigateCEP(value);
         break;
       case 'email':
-        result = await investigateEmail(value);
+        result = await investigateEmail(value, apiKeys);
         break;
       case 'username':
         result = await investigateUsername(value);
@@ -58,7 +81,7 @@ export async function POST(req: NextRequest) {
         result = await investigateCPF(value, includeMockFallback);
         break;
       case 'ip':
-        result = await investigateIP(value);
+        result = await investigateIP(value, apiKeys);
         break;
       case 'name':
         result = await investigateName(value);
@@ -67,7 +90,7 @@ export async function POST(req: NextRequest) {
         result = await investigateCompany(value);
         break;
       case 'processo':
-        result = await investigateProcessoCNJ(value);
+        result = await investigateProcessoCNJ(value, apiKeys);
         break;
       default:
         result = {
@@ -81,18 +104,22 @@ export async function POST(req: NextRequest) {
     const now = new Date().toISOString();
     const stampedDiscoveries = result.discoveries.map((d) => ({
       ...d,
+      normalizedValue: d.normalizedValue || normalizeEntityValue(d.type, d.value),
       fetchedAt: d.fetchedAt || now,
-      confidence: d.confidence ?? (d.isMock ? 'baixa' : 'alta'),
+      confidence: d.confidence ?? (d.isMock ? 'possível' : 'confirmado'),
     }));
 
     const payload: InvestigateResponse = {
-      query: { type, value: value.trim() },
+      query: { type, value: value.trim(), normalizedValue },
       sourceSummary: result.sourceSummary,
       updatedSourceDetails: result.updatedDetails,
       discoveries: stampedDiscoveries,
       warnings: result.warnings,
+      cached: false,
+      fetchedAt: now,
     };
 
+    setCachedInvestigation(cacheKey, payload);
     return NextResponse.json(payload);
   } catch (err) {
     console.error('Investigation API error:', err);

@@ -1,4 +1,4 @@
-import { DiscoveredEntity } from '../types';
+import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchWithTimeout, onlyDigits } from './utils';
 
 const TRIBUNAL_MAP: Record<string, string> = {
@@ -32,7 +32,10 @@ const TRIBUNAL_MAP: Record<string, string> = {
   '5.15': 'trt15',
 };
 
-export async function investigateProcessoCNJ(rawInput: string): Promise<{
+export async function investigateProcessoCNJ(
+  rawInput: string,
+  apiKeys?: UserApiKeys
+): Promise<{
   discoveries: DiscoveredEntity[];
   sourceSummary: string[];
   updatedDetails: Record<string, string | number | boolean | null>;
@@ -68,11 +71,12 @@ export async function investigateProcessoCNJ(rawInput: string): Promise<{
     tribunal: tribunalAlias ? tribunalAlias.toUpperCase() : `Ramo ${j} / TR ${tr}`,
   };
 
-  if (tribunalAlias) {
+  const apiKey = apiKeys?.datajudKey?.trim() || process.env.DATAJUD_API_KEY;
+
+  if (!apiKey) {
+    warnings.push('DataJud/CNJ: configure a chave em Configurações.');
+  } else if (tribunalAlias) {
     try {
-      const apiKey =
-        process.env.DATAJUD_API_KEY ||
-        'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
       const res = await fetchWithTimeout(
         `https://api-publica.datajud.cnj.jus.br/api_publica_${tribunalAlias}/_search`,
         {
@@ -118,7 +122,7 @@ export async function investigateProcessoCNJ(rawInput: string): Promise<{
             relation: 'Dados Oficiais CNJ',
             subtitle: hit.assuntos?.map((a) => a.nome).filter(Boolean).slice(0, 2).join(', ') || hit.grau,
             source: 'DataJud CNJ',
-            confidence: 'alta',
+            confidence: 'confirmado',
             details: updatedDetails,
           });
         } else {
@@ -138,7 +142,7 @@ export async function investigateProcessoCNJ(rawInput: string): Promise<{
     value: `https://www.jusbrasil.com.br/busca?q=${encodeURIComponent(formatted)}`,
     relation: 'Consulta Jurídica Pública',
     source: 'OSINT Pivot',
-    confidence: 'media',
+    confidence: 'provável',
   });
 
   return { discoveries, sourceSummary, updatedDetails, warnings };

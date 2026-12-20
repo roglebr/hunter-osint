@@ -156,6 +156,18 @@ export default function LoginPage() {
             {mode === 'login' ? 'Acessar Meu Ambiente' : 'Criar Ambiente Individual'}
             <ArrowRight className="h-4 w-4" />
           </button>
+
+          <p className="text-center text-[11px] text-zinc-500 pt-1">
+            Ao continuar, você concorda com os{' '}
+            <Link href="/termos" className="text-zinc-300 underline hover:text-white">
+              Termos de Uso
+            </Link>{' '}
+            e a{' '}
+            <Link href="/privacidade" className="text-zinc-300 underline hover:text-white">
+              Política de Privacidade (LGPD)
+            </Link>
+            .
+          </p>
         </form>
       </div>
     </div>

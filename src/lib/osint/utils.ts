@@ -10,7 +10,7 @@ export async function fetchWithTimeout(
       ...options,
       signal: controller.signal,
       headers: {
-        'User-Agent': 'HuntterOSINT-Clone/1.0 (+https://localhost)',
+        'User-Agent': 'HunterOSINT/1.0 (+https://hunter-osint.vercel.app)',
         ...options.headers,
       },
     });

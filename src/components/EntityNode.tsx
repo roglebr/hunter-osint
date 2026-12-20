@@ -110,9 +110,9 @@ function EntityNodeComponent({ id, data, selected }: NodeProps<EntityFlowNode>) 
           {data.confidence && (
             <span
               className={`rounded px-1.5 py-0.5 text-[9px] font-mono uppercase ${
-                data.confidence === 'alta'
+                data.confidence === 'confirmado'
                   ? 'bg-emerald-500/15 text-emerald-300'
-                  : data.confidence === 'media'
+                  : data.confidence === 'provável'
                   ? 'bg-amber-500/15 text-amber-300'
                   : 'bg-zinc-700/60 text-zinc-300'
               }`}

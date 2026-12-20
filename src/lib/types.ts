@@ -14,14 +14,26 @@ export type EntityType =
   | 'metadata'
   | 'breach';
 
-export type ConfidenceLevel = 'alta' | 'media' | 'baixa';
+export type ConfidenceLevel = 'confirmado' | 'provável' | 'possível';
+
+export interface UserApiKeys {
+  transparenciaKey?: string;
+  pncpEnabled?: boolean;
+  datajudKey?: string;
+  tseEnabled?: boolean;
+  hibpKey?: string;
+  virustotalKey?: string;
+  shodanKey?: string;
+}
 
 export interface InvestigationNodeData extends Record<string, unknown> {
   label: string;
   value: string;
+  normalizedValue?: string;
   type: EntityType;
   subtitle?: string;
   source?: string;
+  sourceUrl?: string;
   confidence?: ConfidenceLevel;
   fetchedAt?: string;
   avatarUrl?: string;
@@ -45,29 +57,46 @@ export interface GraphEdge {
   animated?: boolean;
 }
 
+export interface ExpansionHistoryEntry {
+  id: string;
+  timestamp: string;
+  nodeId: string;
+  nodeLabel: string;
+  nodeType: EntityType;
+  sources: string[];
+  addedCount: number;
+  cached?: boolean;
+  warnings?: string[];
+}
+
 export interface InvestigationBoard {
   id: string;
   title: string;
   description?: string;
+  isPublicDemo?: boolean;
   createdAt: string;
   updatedAt: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
+  history?: ExpansionHistoryEntry[];
 }
 
 export interface InvestigateRequest {
   type: EntityType;
   value: string;
   includeMockFallback?: boolean;
+  apiKeys?: UserApiKeys;
 }
 
 export interface DiscoveredEntity {
   type: EntityType;
   label: string;
   value: string;
+  normalizedValue?: string;
   relation: string;
   subtitle?: string;
   source: string;
+  sourceUrl?: string;
   confidence?: ConfidenceLevel;
   fetchedAt?: string;
   avatarUrl?: string;
@@ -76,9 +105,11 @@ export interface DiscoveredEntity {
 }
 
 export interface InvestigateResponse {
-  query: { type: EntityType; value: string };
+  query: { type: EntityType; value: string; normalizedValue: string };
   sourceSummary: string[];
   updatedSourceDetails?: Record<string, string | number | boolean | null | undefined>;
   discoveries: DiscoveredEntity[];
   warnings?: string[];
+  cached?: boolean;
+  fetchedAt?: string;
 }

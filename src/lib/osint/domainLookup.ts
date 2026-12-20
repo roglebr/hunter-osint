@@ -1,4 +1,4 @@
-import { DiscoveredEntity } from '../types';
+import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchWithTimeout, formatCNPJ, formatCPF, normalizeDomain, onlyDigits } from './utils';
 
 interface RdapResponse {
@@ -18,7 +18,10 @@ interface DohResponse {
   Answer?: Array<{ name: string; type: number; data: string }>;
 }
 
-export async function investigateDomain(rawInput: string): Promise<{
+export async function investigateDomain(
+  rawInput: string,
+  apiKeys?: UserApiKeys
+): Promise<{
   discoveries: DiscoveredEntity[];
   sourceSummary: string[];
   updatedDetails: Record<string, string | number | boolean | null>;
@@ -120,10 +123,16 @@ export async function investigateDomain(rawInput: string): Promise<{
     warnings.push('RDAP indisponível ou atingiu timeout.');
   }
 
-  // 2. DNS over HTTPS (A, MX, TXT & NS records)
+  // 2. DNS over HTTPS (A, AAAA, CNAME, MX, TXT/SPF, DMARC & NS records)
   try {
-    const [aRes, mxRes, txtRes, nsRes] = await Promise.all([
+    const [aRes, aaaaRes, cnameRes, mxRes, txtRes, nsRes] = await Promise.all([
       fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=A`, {
+        headers: { Accept: 'application/dns-json' },
+      }),
+      fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=AAAA`, {
+        headers: { Accept: 'application/dns-json' },
+      }),
+      fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=CNAME`, {
         headers: { Accept: 'application/dns-json' },
       }),
       fetchWithTimeout(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=MX`, {
@@ -150,10 +159,24 @@ export async function investigateDomain(rawInput: string): Promise<{
           value: primaryIp,
           relation: 'Registro A (Servidor)',
           subtitle: ips.length > 1 ? `+${ips.length - 1} IP(s)` : undefined,
-          source: 'DNS DoH',
+          source: 'Cloudflare DoH',
+          sourceUrl: `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=A`,
+          confidence: 'confirmado',
           details: { todosIps: ips.join(', ') },
         });
       }
+    }
+
+    if (aaaaRes.ok) {
+      const aaaaJson = (await aaaaRes.json()) as DohResponse;
+      const ipv6 = (aaaaJson.Answer ?? []).filter((a) => a.type === 28).map((a) => a.data);
+      if (ipv6.length) updatedDetails.ipv6 = ipv6[0];
+    }
+
+    if (cnameRes.ok) {
+      const cnameJson = (await cnameRes.json()) as DohResponse;
+      const cname = (cnameJson.Answer ?? []).find((a) => a.type === 5)?.data;
+      if (cname) updatedDetails.cname = cname.replace(/\.$/, '');
     }
 
     if (mxRes.ok) {
@@ -220,7 +243,7 @@ export async function investigateDomain(rawInput: string): Promise<{
           relation: 'Relatório urlscan.io',
           subtitle: first.page?.ip ? `IP: ${first.page.ip} (${first.page.country || ''})` : undefined,
           source: 'urlscan.io',
-          confidence: 'alta',
+          confidence: 'confirmado',
         });
       }
     }
@@ -228,35 +251,73 @@ export async function investigateDomain(rawInput: string): Promise<{
     // Non-fatal
   }
 
-  // 2d. Wayback Machine Snapshot
+  // 2d. Wayback CDX API (Histórico)
   try {
     const wbRes = await fetchWithTimeout(
-      `https://archive.org/wayback/available?url=${encodeURIComponent(domain)}`,
+      `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(domain)}&output=json&limit=20&fl=timestamp,original,statuscode&collapse=timestamp:6`,
       {},
-      4000
+      4500
     );
     if (wbRes.ok) {
-      const wb = (await wbRes.json()) as {
-        archived_snapshots?: { closest?: { available?: boolean; url?: string; timestamp?: string } };
-      };
-      const snap = wb.archived_snapshots?.closest;
-      if (snap?.available && snap.url) {
-        sourceSummary.push('Wayback Machine');
-        const ts = snap.timestamp
-          ? `${snap.timestamp.slice(0, 4)}-${snap.timestamp.slice(4, 6)}-${snap.timestamp.slice(6, 8)}`
-          : 'Arquivo';
+      const rows = (await wbRes.json()) as string[][];
+      const entries = rows.slice(1);
+      if (entries.length > 0) {
+        sourceSummary.push('Wayback CDX');
+        const first = entries[0];
+        const latest = entries[entries.length - 1];
+        const fmt = (ts: string) => `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}`;
+        updatedDetails.waybackCapturas = `${entries.length}+ (${fmt(first[0])} a ${fmt(latest[0])})`;
         discoveries.push({
           type: 'social',
-          label: `Wayback Snapshot (${ts})`,
-          value: snap.url,
-          relation: 'Histórico Wayback Machine',
-          source: 'archive.org',
-          confidence: 'alta',
+          label: `Wayback CDX (${entries.length} registros)`,
+          value: `https://web.archive.org/web/${latest[0]}/${domain}`,
+          relation: 'Histórico Wayback CDX',
+          subtitle: `De ${fmt(first[0])} até ${fmt(latest[0])}`,
+          source: 'Wayback CDX',
+          sourceUrl: `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(domain)}&output=json&limit=20`,
+          confidence: 'confirmado',
         });
       }
     }
   } catch {
     // Non-fatal
+  }
+
+  // 2e. Fase 2: VirusTotal (se chave configurada pelo usuário)
+  if (apiKeys?.virustotalKey) {
+    try {
+      const vtRes = await fetchWithTimeout(
+        `https://www.virustotal.com/api/v3/domains/${encodeURIComponent(domain)}`,
+        { headers: { 'x-apikey': apiKeys.virustotalKey } },
+        4500
+      );
+      if (vtRes.ok) {
+        const vt = (await vtRes.json()) as {
+          data?: {
+            attributes?: {
+              last_analysis_stats?: { malicious?: number; suspicious?: number; harmless?: number };
+              reputation?: number;
+            };
+          };
+        };
+        const stats = vt.data?.attributes?.last_analysis_stats;
+        if (stats) {
+          sourceSummary.push('VirusTotal');
+          updatedDetails.virusTotalMalicious = stats.malicious ?? 0;
+          discoveries.push({
+            type: 'metadata',
+            label: `VirusTotal: ${stats.malicious ?? 0} malicioso(s)`,
+            value: `Maliciosos: ${stats.malicious ?? 0} | Suspeitos: ${stats.suspicious ?? 0} | Seguros: ${stats.harmless ?? 0}`,
+            relation: 'Reputação VirusTotal',
+            source: 'VirusTotal API',
+            sourceUrl: `https://www.virustotal.com/gui/domain/${domain}`,
+            confidence: 'confirmado',
+          });
+        }
+      }
+    } catch {
+      warnings.push('VirusTotal: erro ou limite atingido.');
+    }
   }
 
   // 2b. Certificate Transparency (crt.sh) for subdomains
