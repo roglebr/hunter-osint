@@ -16,7 +16,6 @@ import {
   type Node,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import exifr from 'exifr';
 import { toPng } from 'html-to-image';
 import Tesseract from 'tesseract.js';
 import {
@@ -38,6 +37,7 @@ import {
   X,
 } from 'lucide-react';
 import { EntityNode } from '@/components/EntityNode';
+import { parseImageExif } from '@/lib/osint/exifParser';
 import { loadUserApiKeys } from '@/lib/apiKeysStore';
 import { upsertBoard } from '@/lib/boardsStore';
 import { ENTITY_CONFIG, STARTER_TYPES } from '@/lib/entityConfig';
@@ -65,7 +65,7 @@ function normalizeClientValue(type: EntityType, val: string): string {
   if (['cpf', 'cnpj', 'cep', 'processo', 'phone'].includes(type)) {
     return v.replace(/\D/g, '') || v.toLowerCase();
   }
-  if (type === 'placa') return v.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (type === 'placa' || type === 'chassi') return v.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (type === 'pix') return v.toLowerCase().replace(/[\s()-]/g, '');
   return v.toLowerCase();
 }
@@ -464,7 +464,8 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
         .map((b) => b.toString(16).padStart(2, '0'))
         .join('');
 
-      const exifData = await exifr.parse(file, { gps: true }).catch(() => null);
+      // EXIF 100% local (parser próprio): a imagem nunca sai do navegador.
+      const exif = parseImageExif(buf);
       let ocrText = '';
       try {
         const ocrRes = await Tesseract.recognize(file, 'por+eng');
@@ -477,47 +478,136 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
         arquivo: file.name,
         tamanhoKB: Math.round(file.size / 1024),
         tipoMime: file.type || 'desconhecido',
+        formato: exif.format,
+        dimensoes: exif.width && exif.height ? `${exif.width}×${exif.height}` : null,
         sha256: sha256.slice(0, 24) + '...',
         ocrTexto: ocrText || 'Nenhum texto legível detectado',
         buscaGoogleLens: 'https://lens.google.com/',
         buscaYandex: 'https://yandex.com/images/',
         buscaBing: 'https://www.bing.com/visualsearch',
+        exifEncontrado: exif.hasExif,
       };
-
-      if (exifData) {
-        if (exifData.Make) details.fabricante = String(exifData.Make);
-        if (exifData.Model) details.modeloCamera = String(exifData.Model);
-        if (exifData.Software) details.software = String(exifData.Software);
-        if (exifData.DateTimeOriginal) details.dataOriginal = String(exifData.DateTimeOriginal);
-        if (typeof exifData.latitude === 'number' && typeof exifData.longitude === 'number') {
-          details.gps = `${exifData.latitude.toFixed(6)}, ${exifData.longitude.toFixed(6)}`;
-        }
+      if (exif.make) details.fabricante = exif.make;
+      if (exif.model) details.modeloCamera = exif.model;
+      if (exif.software) details.software = exif.software;
+      if (exif.dateTimeOriginal) details.dataOriginal = exif.dateTimeOriginal;
+      if (exif.dateTime) details.dataModificacao = exif.dateTime;
+      if (exif.gpsDateTime) details.gpsDataHora = exif.gpsDateTime;
+      if (exif.altitude !== undefined) details.altitudeMetros = Math.round(exif.altitude);
+      if (exif.latitude !== undefined && exif.longitude !== undefined) {
+        details.gps = `${exif.latitude.toFixed(6)}, ${exif.longitude.toFixed(6)}`;
+        details.mapa = `https://www.openstreetmap.org/?mlat=${exif.latitude}&mlon=${exif.longitude}#map=16/${exif.latitude}/${exif.longitude}`;
+      }
+      for (const [k, v] of Object.entries(exif.textChunks ?? {}).slice(0, 8)) {
+        details[`png_${k}`] = v;
       }
 
-      const newNode: Node<InvestigationNodeData> = {
-        id: `node-img-${Date.now()}`,
-        type: 'entity',
-        position: { x: 220, y: 220 },
-        data: {
-          label: `Imagem: ${file.name}`,
-          value: file.name,
-          normalizedValue: sha256,
-          type: 'metadata',
-          subtitle: details.modeloCamera
-            ? `${details.fabricante ?? ''} ${details.modeloCamera}`
-            : 'EXIF + OCR + Busca Reversa',
-          source: 'exifr + Tesseract OCR',
-          confidence: 'confirmado',
-          fetchedAt: new Date().toISOString(),
-          details,
+      const stamp = Date.now();
+      const imgNodeId = `node-img-${stamp}`;
+      const newNodes: Node<InvestigationNodeData>[] = [
+        {
+          id: imgNodeId,
+          type: 'entity',
+          position: { x: 220, y: 220 },
+          data: {
+            label: `Imagem: ${file.name}`,
+            value: file.name,
+            normalizedValue: sha256,
+            type: 'metadata',
+            subtitle: exif.model
+              ? `${exif.make ?? ''} ${exif.model}`.trim()
+              : exif.hasExif
+                ? 'EXIF + OCR + Busca Reversa'
+                : 'Sem EXIF (OCR + hash)',
+            source: 'EXIF local + Tesseract OCR',
+            confidence: 'confirmado',
+            fetchedAt: new Date().toISOString(),
+            details,
+          },
         },
+      ];
+      const newEdges: Edge[] = [];
+      const addChild = (
+        suffix: string,
+        label: string,
+        value: string,
+        relation: string,
+        subtitle: string,
+        childDetails?: Record<string, string | number | boolean | null>,
+        sourceUrl?: string
+      ) => {
+        const id = `${imgNodeId}-${suffix}`;
+        newNodes.push({
+          id,
+          type: 'entity',
+          position: { x: 560, y: 140 + newEdges.length * 150 },
+          data: {
+            label,
+            value,
+            normalizedValue: value.toLowerCase(),
+            type: 'metadata',
+            subtitle,
+            source: 'EXIF da imagem (local)',
+            sourceUrl,
+            confidence: 'confirmado',
+            fetchedAt: new Date().toISOString(),
+            details: childDetails,
+          },
+        });
+        newEdges.push({
+          id: `e-${imgNodeId}-${suffix}`,
+          source: imgNodeId,
+          target: id,
+          label: relation,
+          style: { stroke: '#3b82f6' },
+          labelStyle: { fill: '#a1a1aa', fontSize: 10 },
+        });
       };
 
-      setNodes((prev) => [...prev, newNode]);
-      setSelectedNodeId(newNode.id);
+      if (exif.latitude !== undefined && exif.longitude !== undefined) {
+        const coords = `${exif.latitude.toFixed(6)}, ${exif.longitude.toFixed(6)}`;
+        const mapUrl = `https://www.openstreetmap.org/?mlat=${exif.latitude}&mlon=${exif.longitude}#map=16/${exif.latitude}/${exif.longitude}`;
+        addChild(
+          'gps',
+          `Localização GPS: ${coords}`,
+          mapUrl,
+          'GPS da foto (EXIF)',
+          exif.gpsDateTime ? `GPS em ${exif.gpsDateTime}` : 'Abrir no mapa (OpenStreetMap)',
+          { latitude: exif.latitude, longitude: exif.longitude, altitudeMetros: exif.altitude !== undefined ? Math.round(exif.altitude) : null, mapa: mapUrl },
+          mapUrl
+        );
+      }
+      const photoDate = exif.dateTimeOriginal ?? exif.dateTime;
+      if (photoDate) {
+        addChild(
+          'data',
+          `Data da foto: ${photoDate}`,
+          photoDate,
+          'Data/hora (EXIF)',
+          exif.dateTimeOriginal ? 'DateTimeOriginal do EXIF (relógio do aparelho)' : 'Data de modificação do EXIF',
+          { dataOriginal: exif.dateTimeOriginal ?? null, dataModificacao: exif.dateTime ?? null }
+        );
+      }
+      if (exif.make || exif.model) {
+        const device = `${exif.make ?? ''} ${exif.model ?? ''}`.trim();
+        addChild(
+          'aparelho',
+          `Aparelho: ${device}`,
+          device,
+          'Aparelho (EXIF)',
+          exif.software ? `Software: ${exif.software}` : 'Fabricante/modelo gravados no EXIF',
+          { fabricante: exif.make ?? null, modelo: exif.model ?? null, software: exif.software ?? null }
+        );
+      }
+
+      setNodes((prev) => [...prev, ...newNodes]);
+      if (newEdges.length) setEdges((prev) => [...prev, ...newEdges]);
+      setSelectedNodeId(imgNodeId);
       setStatusBanner({
-        text: `Imagem analisada (EXIF + OCR local concluído).`,
-        tone: 'info',
+        text: exif.hasExif
+          ? `Imagem analisada localmente: EXIF encontrado (${newNodes.length - 1} nó(s) de GPS/data/aparelho).`
+          : 'Imagem sem EXIF: redes sociais e mensageiros removem os metadados — ausência de EXIF não prova que a foto é falsa.',
+        tone: exif.hasExif ? 'info' : 'warn',
       });
     } catch {
       setStatusBanner({
@@ -533,7 +623,7 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
 
   const EXPANDABLE = new Set<EntityType>([
     'domain', 'cnpj', 'cep', 'company', 'processo', 'email', 'username',
-    'phone', 'cpf', 'ip', 'name', 'placa', 'pix',
+    'phone', 'cpf', 'ip', 'name', 'placa', 'chassi', 'pix', 'texto',
   ]);
 
   async function handleChainExpand() {

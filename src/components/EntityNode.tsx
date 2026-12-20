@@ -63,6 +63,7 @@ function getIcon(type: EntityType) {
     case 'breach':
       return ShieldAlert;
     case 'placa':
+    case 'chassi':
       return Car;
     case 'pix':
       return QrCode;
@@ -85,7 +86,9 @@ const EXPANDABLE_TYPES = new Set<EntityType>([
   'ip',
   'name',
   'placa',
+  'chassi',
   'pix',
+  'texto',
 ]);
 
 function EntityNodeComponent({ id, data, selected }: NodeProps<EntityFlowNode>) {
