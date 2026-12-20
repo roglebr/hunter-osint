@@ -15,7 +15,8 @@ export type EntityType =
   | 'breach'
   | 'placa'
   | 'pix'
-  | 'texto';
+  | 'texto'
+  | 'crypto';
 
 export type ConfidenceLevel = 'confirmado' | 'provável' | 'possível';
 
