@@ -167,6 +167,28 @@ export const ENTITY_CONFIG: Record<EntityType, EntityMeta> = {
     badgeClass: 'bg-red-500/20 text-red-300 border-red-500/30',
     placeholder: 'Exposição pública',
   },
+  placa: {
+    type: 'placa',
+    label: 'Placa Veicular',
+    labelEn: 'License Plate',
+    color: '#0ea5e9',
+    borderClass: 'border-sky-500/50',
+    bgClass: 'bg-sky-500/10',
+    textClass: 'text-sky-400',
+    badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/30',
+    placeholder: 'ex: ABC1D23 ou ABC-1234',
+  },
+  pix: {
+    type: 'pix',
+    label: 'Chave Pix',
+    labelEn: 'Pix Key',
+    color: '#10b981',
+    borderClass: 'border-emerald-500/50',
+    bgClass: 'bg-emerald-500/10',
+    textClass: 'text-emerald-400',
+    badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+    placeholder: 'ex: chave Pix (CPF, e-mail, telefone ou aleatória)',
+  },
 };
 
 export const STARTER_TYPES: EntityType[] = [
@@ -181,4 +203,6 @@ export const STARTER_TYPES: EntityType[] = [
   'cep',
   'phone',
   'username',
+  'placa',
+  'pix',
 ];

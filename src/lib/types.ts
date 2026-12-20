@@ -12,7 +12,9 @@ export type EntityType =
   | 'ip'
   | 'social'
   | 'metadata'
-  | 'breach';
+  | 'breach'
+  | 'placa'
+  | 'pix';
 
 export type ConfidenceLevel = 'confirmado' | 'provável' | 'possível';
 
@@ -27,6 +29,7 @@ export interface UserApiKeys {
   serpApiKey?: string;
   googleSearchKey?: string;
   googleSearchCx?: string;
+  abuseIpdbKey?: string;
 }
 
 export interface InvestigationNodeData extends Record<string, unknown> {
@@ -43,6 +46,8 @@ export interface InvestigationNodeData extends Record<string, unknown> {
   investigated?: boolean;
   isMock?: boolean;
   details?: Record<string, string | number | boolean | null | undefined>;
+  /** Nº de conexões (arestas) do nó — badge ×N de valor repetido/conectado. */
+  connectionCount?: number;
 }
 
 export interface GraphNode {
