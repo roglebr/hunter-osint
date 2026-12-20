@@ -129,6 +129,15 @@ function EntityNodeComponent({ id, data, selected }: NodeProps<EntityFlowNode>) 
               {data.confidence}
             </span>
           )}
+          {(Boolean(data.details?.cruzamento) ||
+            /hipótese|compartilhado|mesmo/i.test(`${data.label} ${data.subtitle ?? ''}`)) && (
+            <span
+              className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[9px] font-mono text-fuchsia-300"
+              title="Nó de cruzamento de dados — verifique homônimos; hipótese não é fato"
+            >
+              CRUZAMENTO
+            </span>
+          )}
           {(data.connectionCount ?? 0) >= 2 && (
             <span
               className="rounded bg-violet-500/20 px-1.5 py-0.5 text-[9px] font-mono text-violet-300"
