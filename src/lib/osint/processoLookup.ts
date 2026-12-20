@@ -119,6 +119,11 @@ export async function investigateProcessoCNJ(
                 dataAjuizamento?: string;
                 grau?: string;
                 assuntos?: Array<{ nome?: string }>;
+                movimentos?: Array<{
+                  nome?: string;
+                  dataHora?: string;
+                  orgaoJulgador?: { nome?: string };
+                }>;
               };
             }>;
           };
@@ -130,6 +135,8 @@ export async function investigateProcessoCNJ(
           updatedDetails.orgaoJulgador = hit.orgaoJulgador?.nome ?? null;
           updatedDetails.ajuizamento = hit.dataAjuizamento?.slice(0, 10) ?? null;
           updatedDetails.grau = hit.grau ?? null;
+          updatedDetails.assuntos =
+            hit.assuntos?.map((a) => a.nome).filter(Boolean).slice(0, 4).join('; ') || null;
 
           discoveries.push({
             type: 'metadata',
@@ -141,6 +148,25 @@ export async function investigateProcessoCNJ(
             confidence: 'confirmado',
             details: updatedDetails,
           });
+          const movimentos = [...(hit.movimentos ?? [])]
+            .filter((m) => m.nome)
+            .sort((a, b) => String(b.dataHora ?? '').localeCompare(String(a.dataHora ?? '')))
+            .slice(0, 5);
+          if (movimentos.length > 0) {
+            updatedDetails.ultimoAndamento = `${movimentos[0].dataHora?.slice(0, 10) ?? ''} ${movimentos[0].nome}`.trim();
+            for (const m of movimentos) {
+              discoveries.push({
+                type: 'metadata',
+                label: `Andamento ${m.dataHora?.slice(0, 10) ?? ''}: ${m.nome}`.trim(),
+                value: `${formatted} • ${m.nome}`,
+                relation: 'Movimentação (DataJud)',
+                subtitle: m.orgaoJulgador?.nome,
+                source: 'DataJud CNJ',
+                confidence: 'confirmado',
+                details: { data: m.dataHora?.slice(0, 10) ?? null, movimento: m.nome ?? null },
+              });
+            }
+          }
         } else {
           warnings.push('Processo não retornado na base pública DataJud (pode estar em segredo de justiça ou ainda não indexado).');
         }
@@ -152,14 +178,24 @@ export async function investigateProcessoCNJ(
     warnings.push(`Tribunal (${tribunalKey}) fora do mapeamento automático; gerando pivô público.`);
   }
 
-  discoveries.push({
+  discoveries.push(
+    {
+      type: 'social',
+      label: `Escavador: ${formatted}`,
+      value: `https://www.escavador.com/busca?q=${encodeURIComponent(formatted)}`,
+      relation: 'Consulta Jurídica Pública',
+      source: 'OSINT Pivot',
+      confidence: 'provável',
+    },
+    {
     type: 'social',
     label: `Jusbrasil: ${formatted}`,
     value: `https://www.jusbrasil.com.br/busca?q=${encodeURIComponent(formatted)}`,
     relation: 'Consulta Jurídica Pública',
     source: 'OSINT Pivot',
     confidence: 'provável',
-  });
+    }
+  );
 
   return { discoveries, sourceSummary, updatedDetails, warnings };
 }

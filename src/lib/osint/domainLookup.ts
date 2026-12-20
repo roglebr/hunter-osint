@@ -232,9 +232,10 @@ export async function investigateDomain(
     if (usRes.ok) {
       const us = (await usRes.json()) as {
         results?: Array<{
-          task?: { time?: string };
+          task?: { time?: string; uuid?: string };
           page?: { ip?: string; asnname?: string; country?: string };
           result?: string;
+          screenshot?: string;
         }>;
       };
       const first = us.results?.[0];
@@ -249,6 +250,13 @@ export async function investigateDomain(
           subtitle: first.page?.ip ? `IP: ${first.page.ip} (${first.page.country || ''})` : undefined,
           source: 'urlscan.io',
           confidence: 'confirmado',
+          avatarUrl:
+            first.screenshot ||
+            (scanId ? `https://urlscan.io/screenshots/${scanId}.png` : undefined),
+          details: {
+            screenshot: first.screenshot || (scanId ? `https://urlscan.io/screenshots/${scanId}.png` : null),
+            scanData: first.task?.time?.slice(0, 10) ?? null,
+          },
         });
       }
     }

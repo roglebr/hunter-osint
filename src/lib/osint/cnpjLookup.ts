@@ -19,6 +19,7 @@ interface BrasilApiCnpj {
     nome_socio?: string;
     qualificacao_socio?: string;
     faixa_etaria?: string;
+    cnpj_cpf_do_socio?: string;
   }>;
 }
 
@@ -54,7 +55,7 @@ interface NormalizedCnpj {
   cep?: string;
   email?: string;
   telefone?: string;
-  qsa: Array<{ nome: string; qualificacao?: string; faixaEtaria?: string }>;
+  qsa: Array<{ nome: string; qualificacao?: string; faixaEtaria?: string; documentoMascarado?: string }>;
   sourceName: string;
   sourceLabel: string;
 }
@@ -79,6 +80,7 @@ function fromBrasilApi(data: BrasilApiCnpj): NormalizedCnpj {
         nome: s.nome_socio!.trim(),
         qualificacao: s.qualificacao_socio,
         faixaEtaria: s.faixa_etaria,
+        documentoMascarado: s.cnpj_cpf_do_socio,
       })),
     sourceName: 'BrasilAPI',
     sourceLabel: 'BrasilAPI (Receita Federal)',
@@ -233,12 +235,13 @@ export async function investigateCNPJ(
       label: socio.nome,
       value: socio.nome,
       relation: socio.qualificacao || 'Sócio (QSA)',
-      subtitle: socio.faixaEtaria ? `Faixa: ${socio.faixaEtaria}` : undefined,
+      subtitle: [socio.documentoMascarado ? `Doc. mascarado: ${socio.documentoMascarado}` : null, socio.faixaEtaria ? `Faixa: ${socio.faixaEtaria}` : null].filter(Boolean).join(' • ') || undefined,
       source: `${data.sourceName} QSA`,
       confidence: 'confirmado',
       details: {
         qualificacao: socio.qualificacao ?? null,
         faixaEtaria: socio.faixaEtaria ?? null,
+        documentoMascarado: socio.documentoMascarado ?? null,
       },
     });
   }
@@ -278,39 +281,90 @@ export async function investigateCNPJ(
     })(),
   ];
 
+
+  // PNCP: contratos do fornecedor via API pública de consulta.
+  extras.push(
+    (async () => {
+      const ano = new Date().getFullYear();
+      const pncp = await fetchJson<{
+        data?: Array<{
+          numeroControlePNCP?: string;
+          objetoContrato?: string;
+          valorGlobal?: number;
+          dataAssinatura?: string;
+          orgaoEntidade?: { razaoSocial?: string };
+        }>;
+        totalRegistros?: number;
+      }>(
+        `https://pncp.gov.br/api/consulta/v1/contratos?dataInicial=${ano - 2}0101&dataFinal=${ano}1231&cnpjFornecedor=${digits}&pagina=1&tamanhoPagina=3`,
+        {},
+        { timeoutMs: 6000, retries: 2 }
+      );
+      if (!pncp.ok) {
+        warnings.push(`PNCP indisponível (${pncp.error ?? `HTTP ${pncp.status}`}); use o pivô PNCP abaixo.`);
+        return;
+      }
+      const contratos = pncp.data?.data ?? [];
+      if (contratos.length > 0) {
+        sourceSummary.push('PNCP (contratos)');
+        updatedDetails.contratosPncp = pncp.data?.totalRegistros ?? contratos.length;
+        for (const c of contratos.slice(0, 3)) {
+          discoveries.push({
+            type: 'metadata',
+            label: `PNCP: ${c.orgaoEntidade?.razaoSocial || 'Contrato público'}`,
+            value: c.numeroControlePNCP
+              ? `https://pncp.gov.br/app/contratos/${c.numeroControlePNCP}`
+              : `https://pncp.gov.br/app/contratos?q=${digits}`,
+            relation: 'Contrato no PNCP',
+            subtitle: [c.objetoContrato?.slice(0, 120), c.valorGlobal ? `R$ ${c.valorGlobal}` : null, c.dataAssinatura?.slice(0, 10)]
+              .filter(Boolean)
+              .join(' • ') || undefined,
+            source: 'PNCP API pública',
+            confidence: 'confirmado',
+          });
+        }
+      }
+    })()
+  );
+
   if (apiKeys?.transparenciaKey?.trim()) {
     extras.push(
       (async () => {
         try {
-          const ceisRes = await fetchWithRetry(
-            `https://api.portaldatransparencia.gov.br/api-de-dados/ceis?cnpjSancionado=${digits}&pagina=1`,
-            { headers: { 'chave-api-dados': apiKeys.transparenciaKey!.trim() } },
-            { timeoutMs: 4500, retries: 2 }
-          );
-          if (!ceisRes.ok) {
-            warnings.push(`Portal da Transparência retornou status ${ceisRes.status}.`);
-            return;
-          }
-          const ceis = (await ceisRes.json()) as Array<{
+          const headers = { 'chave-api-dados': apiKeys.transparenciaKey!.trim() };
+          type Sancao = {
             tipoSancao?: { descricaoResumida?: string };
             orgaoSancionador?: { nome?: string };
-          }>;
-          sourceSummary.push('Portal da Transparência (CEIS)');
-          updatedDetails.sancoesCeis = ceis.length;
-          if (ceis.length > 0) {
-            discoveries.push({
-              type: 'breach',
-              label: `CEIS: ${ceis.length} sanção(ões)`,
-              value: ceis[0]?.tipoSancao?.descricaoResumida || 'Sanção administrativa',
-              relation: 'Sanção CEIS',
-              subtitle: ceis[0]?.orgaoSancionador?.nome,
-              source: 'Portal da Transparência API',
-              sourceUrl: `https://portaldatransparencia.gov.br/busca?termo=${digits}`,
-              confidence: 'confirmado',
-            });
+          };
+          for (const base of ['ceis', 'cnep'] as const) {
+            const res = await fetchWithRetry(
+              `https://api.portaldatransparencia.gov.br/api-de-dados/${base}?cnpjSancionado=${digits}&pagina=1`,
+              { headers },
+              { timeoutMs: 4500, retries: 2 }
+            );
+            if (!res.ok) {
+              warnings.push(`Portal da Transparência (${base.toUpperCase()}) retornou status ${res.status}.`);
+              continue;
+            }
+            const lista = (await res.json()) as Sancao[];
+            sourceSummary.push(`Portal da Transparência (${base.toUpperCase()})`);
+            if (base === 'ceis') updatedDetails.sancoesCeis = lista.length;
+            else updatedDetails.sancoesCnep = lista.length;
+            if (lista.length > 0) {
+              discoveries.push({
+                type: 'breach',
+                label: `${base.toUpperCase()}: ${lista.length} sanção(ões)`,
+                value: lista[0]?.tipoSancao?.descricaoResumida || 'Sanção administrativa',
+                relation: `Sanção ${base.toUpperCase()}`,
+                subtitle: lista[0]?.orgaoSancionador?.nome,
+                source: 'Portal da Transparência API',
+                sourceUrl: `https://portaldatransparencia.gov.br/busca?termo=${digits}`,
+                confidence: 'confirmado',
+              });
+            }
           }
         } catch {
-          warnings.push('Portal da Transparência: erro ao consultar CEIS.');
+          warnings.push('Portal da Transparência: erro ao consultar CEIS/CNEP.');
         }
       })()
     );

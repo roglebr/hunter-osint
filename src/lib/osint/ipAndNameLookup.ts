@@ -84,6 +84,49 @@ export async function investigateIP(
       warnings.push('Shodan: erro ou chave inválida.');
     }
   }
+
+  // 4. AbuseIPDB (chave gratuita do usuário): reputação/abuso do IP
+  if (apiKeys?.abuseIpdbKey?.trim()) {
+    try {
+      const abRes = await fetchWithRetry(
+        `https://api.abuseipdb.com/api/v2/check?ipAddress=${encodeURIComponent(ip)}&maxAgeInDays=90`,
+        { headers: { Key: apiKeys.abuseIpdbKey.trim(), Accept: 'application/json' } },
+        { timeoutMs: 5000, retries: 2 }
+      );
+      if (!abRes.ok) warnings.push(`AbuseIPDB retornou status ${abRes.status} (chave/cota).`);
+      if (abRes.ok) {
+        const ab = (await abRes.json()) as {
+          data?: {
+            abuseConfidenceScore?: number;
+            totalReports?: number;
+            lastReportedAt?: string;
+            isTor?: boolean;
+            usageType?: string;
+            domain?: string;
+          };
+        };
+        if (ab.data) {
+          sourceSummary.push('AbuseIPDB');
+          updatedDetails.abuseScore = ab.data.abuseConfidenceScore ?? null;
+          updatedDetails.abuseReports = ab.data.totalReports ?? null;
+          discoveries.push({
+            type: (ab.data.abuseConfidenceScore ?? 0) >= 50 ? 'breach' : 'metadata',
+            label: `AbuseIPDB: score ${ab.data.abuseConfidenceScore ?? 0}/100`,
+            value: `${ab.data.totalReports ?? 0} denúncia(s) em 90 dias${ab.data.isTor ? ' • nó Tor' : ''}`,
+            relation: 'Reputação do IP',
+            subtitle: [ab.data.usageType, ab.data.domain, ab.data.lastReportedAt?.slice(0, 10)]
+              .filter(Boolean)
+              .join(' • ') || undefined,
+            source: 'AbuseIPDB',
+            sourceUrl: `https://www.abuseipdb.com/check/${encodeURIComponent(ip)}`,
+            confidence: 'confirmado',
+          });
+        }
+      }
+    } catch {
+      warnings.push('AbuseIPDB: erro ou chave inválida.');
+    }
+  }
   })();
 
   // 1. ip-api.com (país, cidade, ASN, provedor) with fallback to ipwho.is
@@ -118,6 +161,16 @@ export async function investigateIP(
         updatedDetails.fusoHorario = data.timezone ?? null;
         if (typeof data.lat === 'number' && typeof data.lon === 'number') {
           updatedDetails.coordenadas = `${data.lat.toFixed(4)}, ${data.lon.toFixed(4)}`;
+          updatedDetails.mapa = `https://www.openstreetmap.org/?mlat=${data.lat}&mlon=${data.lon}#map=10/${data.lat}/${data.lon}`;
+          discoveries.push({
+            type: 'social',
+            label: `Mapa: ${data.city ?? ''} ${data.country ?? ''}`.trim(),
+            value: updatedDetails.mapa,
+            relation: 'Geolocalização aproximada (OpenStreetMap)',
+            subtitle: updatedDetails.coordenadas,
+            source: 'ip-api.com + OpenStreetMap',
+            confidence: 'provável',
+          });
         }
 
         if (data.org || data.isp) {
@@ -147,6 +200,8 @@ export async function investigateIP(
           country?: string;
           region?: string;
           city?: string;
+          latitude?: number;
+          longitude?: number;
           connection?: { asn?: number; org?: string; isp?: string };
         };
         if (data.success !== false) {
@@ -155,6 +210,19 @@ export async function investigateIP(
           updatedDetails.cidade = data.city ?? null;
           updatedDetails.isp = data.connection?.isp ?? null;
           updatedDetails.asn = data.connection?.asn ?? null;
+          if (typeof data.latitude === 'number' && typeof data.longitude === 'number') {
+            updatedDetails.coordenadas = `${data.latitude.toFixed(4)}, ${data.longitude.toFixed(4)}`;
+            updatedDetails.mapa = `https://www.openstreetmap.org/?mlat=${data.latitude}&mlon=${data.longitude}#map=10/${data.latitude}/${data.longitude}`;
+            discoveries.push({
+              type: 'social',
+              label: `Mapa: ${data.city ?? ''} ${data.country ?? ''}`.trim(),
+              value: updatedDetails.mapa,
+              relation: 'Geolocalização aproximada (OpenStreetMap)',
+              subtitle: updatedDetails.coordenadas,
+              source: 'ipwho.is + OpenStreetMap',
+              confidence: 'provável',
+            });
+          }
           if (data.connection?.org || data.connection?.isp) {
             discoveries.push({
               type: 'company',

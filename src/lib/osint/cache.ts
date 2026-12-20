@@ -32,6 +32,10 @@ export function normalizeEntityValue(type: EntityType, rawValue: string): string
       return onlyDigits(v) || v.toLowerCase();
     case 'phone':
       return onlyDigits(v) || v.toLowerCase();
+    case 'placa':
+      return v.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    case 'pix':
+      return v.toLowerCase().replace(/[\s()-]/g, '');
     default:
       return v.toLowerCase();
   }
@@ -60,4 +64,62 @@ export function setCachedInvestigation(
     expiresAt: Date.now() + ttlMs,
     data,
   });
+}
+
+/**
+ * Cache persistente opcional via Upstash Redis REST (mesmas envs das
+ * chaves de usuário). Sem env, tudo cai para o cache em memória acima.
+ * Nunca lança: falha de rede/Redis vira miss silencioso.
+ */
+function upstashConfig(): { url: string; token: string } | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  return url && token ? { url: url.replace(/\/$/, ''), token } : null;
+}
+
+export async function getCachedInvestigationPersistent(
+  key: string
+): Promise<InvestigateResponse | null> {
+  const mem = getCachedInvestigation(key);
+  if (mem) return mem;
+  const cfg = upstashConfig();
+  if (!cfg) return null;
+  try {
+    const res = await fetch(`${cfg.url}/get/${encodeURIComponent(`hunter_cache_${key}`)}`, {
+      headers: { Authorization: `Bearer ${cfg.token}` },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { result?: string | null };
+    if (!json.result) return null;
+    const data = JSON.parse(json.result) as InvestigateResponse;
+    setCachedInvestigation(key, data);
+    return { ...data, cached: true };
+  } catch {
+    return null;
+  }
+}
+
+export async function setCachedInvestigationPersistent(
+  key: string,
+  data: InvestigateResponse,
+  ttlMs: number = CACHE_TTL_MS
+): Promise<void> {
+  setCachedInvestigation(key, data, ttlMs);
+  const cfg = upstashConfig();
+  if (!cfg) return;
+  try {
+    const ttlSec = Math.max(60, Math.floor(ttlMs / 1000));
+    await fetch(`${cfg.url}/set/${encodeURIComponent(`hunter_cache_${key}`)}/EX/${ttlSec}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(JSON.stringify(data)),
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch {
+    // cache persistente é best-effort
+  }
 }
