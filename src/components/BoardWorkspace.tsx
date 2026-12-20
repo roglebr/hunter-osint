@@ -561,6 +561,48 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     URL.revokeObjectURL(url);
   }
 
+  function handleExportReport() {
+    // Relatório imprimível (Salvar como PDF no navegador): sem dependência
+    // pesada de PDF; HTML autônomo com @media print.
+    const esc = (v: unknown) =>
+      String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const labelById = new Map(nodes.map((n) => [n.id, n.data.label]));
+    const nodeRows = nodes
+      .map(
+        (n) => `<tr><td>${esc(n.data.type)}</td><td><strong>${esc(n.data.label)}</strong><br><small>${esc(n.data.value)}</small></td><td>${esc(n.data.source || '-')}</td><td>${esc(n.data.confidence || '-')}</td><td>${esc(n.data.fetchedAt ? new Date(n.data.fetchedAt).toLocaleString('pt-BR') : '-')}</td></tr>`
+      )
+      .join('');
+    const edgeRows = edges
+      .map(
+        (e) => `<tr><td>${esc(labelById.get(e.source) || e.source)}</td><td>${esc(e.label || 'relacionado')}</td><td>${esc(labelById.get(e.target) || e.target)}</td></tr>`
+      )
+      .join('');
+    const historyRows = history
+      .map(
+        (h) => `<tr><td>${esc(new Date(h.timestamp).toLocaleString('pt-BR'))}</td><td>${esc(h.nodeLabel)} (${esc(h.nodeType)})</td><td>${esc(h.sources.join(', '))}</td><td>${h.addedCount}</td></tr>`
+      )
+      .join('');
+    const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório Hunter — ${esc(boardTitle)}</title>
+<style>body{font-family:system-ui,Arial,sans-serif;color:#111;margin:32px}h1{font-size:20px}h2{font-size:15px;margin-top:28px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #ccc;padding:6px;text-align:left;vertical-align:top}th{background:#f3f4f6}small{color:#555;word-break:break-all}@media print{body{margin:12px}button{display:none}}</style></head>
+<body><h1>Relatório de Investigação — ${esc(boardTitle)}</h1>
+<p>Gerado em ${esc(new Date().toLocaleString('pt-BR'))} • ${nodes.length} nó(s) • ${edges.length} relação(ões) • Fontes públicas (OSINT); confira a confiança de cada item.</p>
+<button onclick="window.print()">Imprimir / Salvar como PDF</button>
+<h2>Nós</h2><table><thead><tr><th>Tipo</th><th>Rótulo / Valor</th><th>Fonte</th><th>Confiança</th><th>Data</th></tr></thead><tbody>${nodeRows || '<tr><td colspan="5">Sem nós.</td></tr>'}</tbody></table>
+<h2>Relações</h2><table><thead><tr><th>De</th><th>Relação</th><th>Para</th></tr></thead><tbody>${edgeRows || '<tr><td colspan="3">Sem relações.</td></tr>'}</tbody></table>
+<h2>Histórico de expansões</h2><table><thead><tr><th>Data</th><th>Nó expandido</th><th>Fontes</th><th>Adicionados</th></tr></thead><tbody>${historyRows || '<tr><td colspan="4">Sem expansões.</td></tr>'}</tbody></table>
+</body></html>`;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const win = window.open(url, '_blank');
+    if (!win) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${boardTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-relatorio.html`;
+      a.click();
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
   async function handleExportPng() {
     if (!canvasRef.current) return;
     try {
@@ -681,6 +723,16 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
             title="Exportar CSV"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-lime-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportReport}
+            className="hidden md:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+            title="Relatório imprimível / PDF (nós, fontes, confiança, data)"
+          >
+            <Printer className="h-3.5 w-3.5 text-sky-400" />
+            <span className="hidden xl:inline">Relatório PDF</span>
           </button>
 
           <button
