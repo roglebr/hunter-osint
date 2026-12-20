@@ -3,9 +3,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth';
 import { getCloudKeys } from '@/lib/serverKeys';
 import {
-  getCachedInvestigation,
+  getCachedInvestigationPersistent,
   normalizeEntityValue,
-  setCachedInvestigation,
+  setCachedInvestigationPersistent,
 } from '@/lib/osint/cache';
 import { investigateCEP } from '@/lib/osint/cepLookup';
 import { investigateCNPJ } from '@/lib/osint/cnpjLookup';
@@ -18,6 +18,8 @@ import {
   investigateName,
 } from '@/lib/osint/ipAndNameLookup';
 import { investigatePhone } from '@/lib/osint/phoneLookup';
+import { investigatePlaca } from '@/lib/osint/placaLookup';
+import { investigatePix } from '@/lib/osint/pixLookup';
 import { investigateProcessoCNJ } from '@/lib/osint/processoLookup';
 import { investigateUsername } from '@/lib/osint/usernameLookup';
 import { ConfidenceLevel, InvestigateRequest, InvestigateResponse } from '@/lib/types';
@@ -49,7 +51,7 @@ export async function POST(req: NextRequest) {
       .slice(0, 8);
     const cacheKey = `${type}:${normalizedValue}:${keyFingerprint}`;
 
-    const cached = getCachedInvestigation(cacheKey);
+    const cached = await getCachedInvestigationPersistent(cacheKey);
     if (cached) {
       return NextResponse.json(cached);
     }
@@ -94,6 +96,12 @@ export async function POST(req: NextRequest) {
         break;
       case 'processo':
         result = await investigateProcessoCNJ(value, apiKeys);
+        break;
+      case 'placa':
+        result = await investigatePlaca(value, apiKeys);
+        break;
+      case 'pix':
+        result = await investigatePix(value, apiKeys);
         break;
       default:
         result = {
@@ -159,7 +167,7 @@ export async function POST(req: NextRequest) {
     // Resultado vazio ou só com warnings pode ser falha transitória de fonte:
     // cache curto (5 min) em vez de congelar por 24h.
     const weakResult = stampedDiscoveries.length === 0;
-    setCachedInvestigation(cacheKey, payload, weakResult ? 5 * 60 * 1000 : undefined);
+    await setCachedInvestigationPersistent(cacheKey, payload, weakResult ? 5 * 60 * 1000 : undefined);
     return NextResponse.json(payload);
   } catch (err) {
     console.error('Investigation API error:', err);
