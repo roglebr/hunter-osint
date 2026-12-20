@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, BookOpen, CheckCircle2, KeyRound, ShieldAlert } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
+import { AdSlot } from '@/components/AdSense';
 
 const GUIDES = [
   {
@@ -187,6 +188,7 @@ export default function DocsPage() {
               : 'Hunter uses only official public sources and never returns restricted private CPF/phone records or leaked passwords. Repeated queries use a 24h cache to respect API rate limits.'}
           </div>
         </div>
+        <AdSlot slotId={process.env.NEXT_PUBLIC_ADSENSE_SLOT_DOCS} />
       </main>
     </div>
   );
