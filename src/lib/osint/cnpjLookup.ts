@@ -1,5 +1,6 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchJson, fetchWithRetry, formatCNPJ, isValidCNPJ, onlyDigits } from './utils';
+import { kinshipHypotheses, partnerOtherCompanies, partnerSanctionsAndServant, sharedContactCrossing } from './crossData';
 
 interface BrasilApiCnpj {
   cnpj: string;
@@ -229,6 +230,21 @@ export async function investigateCNPJ(
     });
   }
 
+  const enderecoCompleto = [data.logradouro, data.numero, data.municipio, data.uf]
+    .filter(Boolean).join(', ');
+  if (enderecoCompleto.length >= 12) {
+    discoveries.push({
+      type: 'metadata',
+      label: `Endereço: ${enderecoCompleto}`,
+      value: enderecoCompleto,
+      relation: 'Endereço da sede (compartilhado? verificar)',
+      subtitle: 'Outras empresas no mesmo endereço indicam grupo econômico',
+      source: data.sourceName,
+      confidence: 'confirmado',
+      details: { cruzamento: 'endereco-compartilhado' },
+    });
+  }
+
   for (const socio of data.qsa.slice(0, 6)) {
     discoveries.push({
       type: 'name',
@@ -374,7 +390,30 @@ export async function investigateCNPJ(
 
   await Promise.allSettled(extras);
 
-  // 4. Pivôs públicos
+  // 4. Cruzamento de dados: sócios, parentesco (hipótese), contato compartilhado
+  const socioNames = data.qsa.map((q) => q.nome);
+  discoveries.push(...kinshipHypotheses(socioNames, `QSA de ${data.razaoSocial}`));
+  const sharedItems: Array<{ kind: 'telefone' | 'e-mail' | 'endereço'; value: string }> = [];
+  if (data.telefone && onlyDigits(data.telefone).length >= 10) sharedItems.push({ kind: 'telefone', value: data.telefone.trim() });
+  if (data.email?.includes('@')) sharedItems.push({ kind: 'e-mail', value: data.email.trim().toLowerCase() });
+  if (enderecoCompleto.length >= 20) sharedItems.push({ kind: 'endereço', value: enderecoCompleto });
+  const crossings = await Promise.allSettled([
+    partnerOtherCompanies(socioNames, apiKeys),
+    partnerSanctionsAndServant(socioNames, apiKeys),
+    sharedContactCrossing(sharedItems, apiKeys),
+  ]);
+  for (const c of crossings) {
+    if (c.status !== 'fulfilled') continue;
+    discoveries.push(...c.value.discoveries);
+    sourceSummary.push(...c.value.sourceSummary);
+    warnings.push(...c.value.warnings);
+  }
+  if (socioNames.length && !apiKeys?.transparenciaKey?.trim()) {
+    warnings.push('Cruzamento de sócio (sanção/servidor): configure a chave gratuita do Portal da Transparência.');
+  }
+  updatedDetails.sociosQsa = socioNames.length;
+
+  // 5. Pivôs públicos
   discoveries.push(
     {
       type: 'social',

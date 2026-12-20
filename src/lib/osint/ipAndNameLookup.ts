@@ -1,6 +1,7 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchWithRetry } from './utils';
 import { webSearch } from './webSearch';
+import { isUncommonSurname, partnerOtherCompanies, partnerSanctionsAndServant, surnameOf } from './crossData';
 
 export async function investigateIP(
   rawInput: string,
@@ -295,6 +296,7 @@ export async function investigateName(rawInput: string, apiKeys?: UserApiKeys): 
   const guessedUser = parts.length >= 2 ? `${parts[0]}.${parts[parts.length - 1]}` : parts[0] || '';
 
   const qdWarnings: string[] = [];
+  const warningsCross: string[] = [];
   const gazettes = await queryQueridoDiario(name, qdWarnings);
   const sourceSummary = [
     ...(gazettes.length ? ['Querido Diário (OKBR)'] : []),
@@ -361,6 +363,32 @@ export async function investigateName(rawInput: string, apiKeys?: UserApiKeys): 
   discoveries.push(...webName.discoveries);
   sourceSummary.push(...webName.sourceSummary);
 
+  // Cruzamento: nome como sócio (outras empresas, sanção, servidor)
+  const crossings = await Promise.allSettled([
+    partnerOtherCompanies([name], apiKeys),
+    partnerSanctionsAndServant([name], apiKeys),
+  ]);
+  for (const c of crossings) {
+    if (c.status !== 'fulfilled') continue;
+    discoveries.push(...c.value.discoveries);
+    sourceSummary.push(...c.value.sourceSummary);
+    warningsCross.push(...c.value.warnings);
+  }
+  const surname = surnameOf(name);
+  if (isUncommonSurname(surname)) {
+    const pretty = surname.charAt(0).toUpperCase() + surname.slice(1);
+    discoveries.push({
+      type: 'metadata',
+      label: `Sobrenome incomum: ${pretty} (hipótese de parentesco)`,
+      value: `Buscar outros "${pretty}" no mesmo QSA/cidade pode indicar parentes`,
+      relation: 'Parentesco provável (hipótese — verificar)',
+      subtitle: 'Inferência por sobrenome, NÃO confirmada',
+      source: 'Cruzamento Hunter (heurística)',
+      confidence: 'possível',
+      details: { cruzamento: 'parentesco-hipotese', sobrenome: pretty },
+    });
+  }
+
   if (guessedUser) {
     discoveries.push({
       type: 'username',
@@ -376,7 +404,7 @@ export async function investigateName(rawInput: string, apiKeys?: UserApiKeys): 
     discoveries,
     sourceSummary,
     updatedDetails: { nomeCompleto: name },
-    warnings: [...qdWarnings, ...webName.warnings, ...(gazettes.length === 0 && qdWarnings.length === 0 ? ['Querido Diário: sem menções diretas encontradas.'] : [])],
+    warnings: [...qdWarnings, ...webName.warnings, ...warningsCross, ...(gazettes.length === 0 && qdWarnings.length === 0 ? ['Querido Diário: sem menções diretas encontradas.'] : [])],
   };
 }
 
