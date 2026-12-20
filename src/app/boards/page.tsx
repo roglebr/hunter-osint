@@ -53,7 +53,7 @@ export default function BoardsPage() {
             type: 'entity' as const,
             position: { x: 180, y: 180 },
             data: {
-              label: starterType === 'username' ? `@${trimmedVal.replace(/^@/, '')}` : trimmedVal,
+              label: starterType === 'username' ? `@${trimmedVal.replace(/^@/, '')}` : starterType === 'texto' ? `Texto/IOC (${trimmedVal.length} caracteres)` : trimmedVal,
               value: trimmedVal,
               type: starterType,
               subtitle: 'Clique em Investigar para expandir',
@@ -240,13 +240,23 @@ export default function BoardsPage() {
                 <label className="block text-xs font-medium text-zinc-400 mb-1.5">
                   Valor inicial ({ENTITY_CONFIG[starterType].label})
                 </label>
-                <input
-                  type="text"
-                  value={starterValue}
-                  onChange={(e) => setStarterValue(e.target.value)}
-                  placeholder={ENTITY_CONFIG[starterType].placeholder}
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
-                />
+                {starterType === 'texto' ? (
+                  <textarea
+                    value={starterValue}
+                    onChange={(e) => setStarterValue(e.target.value)}
+                    placeholder={ENTITY_CONFIG[starterType].placeholder}
+                    rows={6}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    value={starterValue}
+                    onChange={(e) => setStarterValue(e.target.value)}
+                    placeholder={ENTITY_CONFIG[starterType].placeholder}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
+                  />
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
