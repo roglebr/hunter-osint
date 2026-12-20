@@ -11,18 +11,43 @@ import { useAuth } from '@/lib/useAuth';
 export default function ConfiguracoesPage() {
   const { user, loading } = useAuth({ requireAuth: true });
   const [keys, setKeys] = useState<UserApiKeys>({});
+  const [storageMode, setStorageMode] = useState<'upstash' | 'encrypted-cookie' | null>(null);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    if (user?.userId) {
-      setKeys(loadUserApiKeys(user.userId));
-    }
+    if (!user?.userId) return;
+    const local = loadUserApiKeys(user.userId);
+    setKeys(local);
+
+    fetch('/api/user/keys')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { keys?: UserApiKeys; storageMode?: 'upstash' | 'encrypted-cookie' } | null) => {
+        if (data?.storageMode) setStorageMode(data.storageMode);
+        if (data?.keys && Object.values(data.keys).some(Boolean)) {
+          setKeys(data.keys);
+          saveUserApiKeys(user.userId, data.keys);
+        }
+      })
+      .catch(() => {});
   }, [user?.userId]);
 
-  function handleSave(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!user?.userId) return;
     saveUserApiKeys(user.userId, keys);
+    try {
+      const res = await fetch('/api/user/keys', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keys }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { storageMode?: 'upstash' | 'encrypted-cookie' };
+        if (data.storageMode) setStorageMode(data.storageMode);
+      }
+    } catch {
+      // Fallback kept in localStorage
+    }
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
   }
@@ -91,7 +116,10 @@ export default function ConfiguracoesPage() {
           </h1>
         </div>
         <p className="mt-2 text-sm text-zinc-400">
-          Suas chaves ficam salvas apenas no navegador do seu ambiente individual e nunca são gravadas no código-fonte. Sem chave, cada integração permanece desativada.
+          Suas chaves são criptografadas (AES-256-GCM) no servidor e nunca são gravadas no código-fonte.
+          {storageMode === 'upstash'
+            ? ' Modo ativo: Nuvem Upstash Redis (sincronizado entre dispositivos).'
+            : ' Modo ativo: Cookie HttpOnly criptografado (para sincronizar entre dispositivos diferentes, adicione UPSTASH_REDIS_REST_URL e UPSTASH_REDIS_REST_TOKEN na Vercel).'}
         </p>
 
         <div className="mt-6 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 flex gap-3 text-xs text-zinc-300">

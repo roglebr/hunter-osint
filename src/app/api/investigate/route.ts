@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth';
+import { getCloudKeys } from '@/lib/serverKeys';
 import {
   getCachedInvestigation,
   normalizeEntityValue,
@@ -29,7 +30,9 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = (await req.json()) as InvestigateRequest;
-    const { type, value, includeMockFallback = false, apiKeys } = body;
+    const { type, value, includeMockFallback = false, apiKeys: clientKeys } = body;
+    const { keys: serverKeys } = await getCloudKeys(session.userId);
+    const apiKeys = { ...serverKeys, ...(clientKeys ?? {}) };
 
     if (!type || !value?.trim()) {
       return NextResponse.json(
