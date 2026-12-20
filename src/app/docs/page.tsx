@@ -4,61 +4,48 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, BookOpen, CheckCircle2, KeyRound, ShieldAlert } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
+import { AdSlot } from '@/components/AdSense';
 
 const GUIDES = [
   {
-    titlePt:
-      'Sites & Domínios (RDAP + DNS + crt.sh + urlscan + Wayback + Photon Crawler + Abuse.ch)',
-    titleEn:
-      'Websites & Domains (RDAP + DNS + crt.sh + urlscan + Wayback + Photon Crawler + Abuse.ch)',
+    titlePt: 'Sites & Domínios (RDAP + DNS Completo + crt.sh + urlscan + Wayback CDX)',
+    titleEn: 'Websites & Domains (RDAP + Full DNS + crt.sh + urlscan + Wayback CDX)',
     statusPt: 'Fase 1 — Sem chave',
     statusEn: 'Phase 1 — No key',
     descPt:
-      'Consulta RDAP (Registro.br/RDAP.org), DNS completo (A, AAAA, CNAME, MX, NS, TXT/SPF, _dmarc), crt.sh, urlscan.io, Wayback CDX, Abuse.ch URLhaus e Photon Crawler (rotas internas, sitemap.xml, scripts .js, PDFs/CSVs expostos, domínios externos, tecnologias, Tracker IDs GA/GTM, robots.txt e security.txt). Suporta VirusTotal na Fase 2.',
+      'Consulta RDAP oficial (Registro.br / RDAP.org), DNS completo via Cloudflare DoH, subdomínios e validade de certificados via crt.sh (válidos/expirados), urlscan.io, histórico Wayback (primeira/última captura) e extração HTML de e-mails (com validação MX), CNPJs, WhatsApp e redes sociais. Suporta VirusTotal na Fase 2.',
     descEn:
-      'Queries RDAP, full DNS, crt.sh, urlscan.io, Wayback CDX, Abuse.ch URLhaus, and Photon Crawler (internal routes, sitemap.xml, .js scripts, exposed docs, outbound domains, tech stack, GA/GTM tracker IDs, robots.txt, and security.txt). Supports VirusTotal in Phase 2.',
+      'Queries official RDAP (Registro.br / RDAP.org), full DNS via Cloudflare DoH (A, AAAA, CNAME, MX, NS, TXT/SPF, _dmarc), subdomains via crt.sh, urlscan.io reports, Wayback CDX history, and HTML extraction. Supports VirusTotal in Phase 2.',
   },
   {
-    titlePt: 'IP & Rede (ip-api.com + Reverse DNS PTR + RIPEstat BGP + Abuse.ch + Shodan)',
-    titleEn: 'IP & Network (ip-api.com + Reverse DNS PTR + RIPEstat BGP + Abuse.ch + Shodan)',
+    titlePt: 'IP & Rede (ip-api.com + Reverse DNS PTR + Shodan)',
+    titleEn: 'IP & Network (ip-api.com + Reverse DNS PTR + Shodan)',
     statusPt: 'Fase 1 + Fase 2 (Shodan)',
     statusEn: 'Phase 1 + Phase 2 (Shodan)',
     descPt:
-      'Retorna país, cidade, ASN, provedor e coordenadas (ip-api.com), Reverse DNS (PTR), prefixo BGP via RIPEstat e checagem de ameaças no Abuse.ch URLhaus. Com chave Shodan, lista portas e serviços abertos.',
+      'Retorna país, cidade, ASN, provedor e coordenadas via ip-api.com (com fallback ipwho.is) e resolve Reverse DNS (PTR) via Cloudflare DoH. Se a chave Shodan estiver configurada, lista portas e serviços.',
     descEn:
-      'Returns country, city, ASN, ISP, coordinates (ip-api.com), Reverse DNS (PTR), BGP prefix via RIPEstat, and Abuse.ch URLhaus threat check. Lists open ports/services with Shodan key.',
+      'Returns country, city, ASN, ISP and coordinates via ip-api.com (with ipwho.is fallback) plus Reverse DNS (PTR). Lists open ports and services when Shodan key is configured.',
   },
   {
-    titlePt: 'Carteiras Cripto — BTC & ETH (Blockstream + Blockscout)',
-    titleEn: 'Crypto Wallets — BTC & ETH (Blockstream + Blockscout)',
-    statusPt: 'Fase 1 — Sem chave',
-    statusEn: 'Phase 1 — No key',
-    descPt:
-      'Consulta endereços Bitcoin (1..., 3..., bc1...) via Blockstream.info e Ethereum (0x...) via Blockscout, retornando saldo, volume recebido, contagem de transações e link para o explorador público.',
-    descEn:
-      'Queries Bitcoin addresses via Blockstream.info and Ethereum via Blockscout, returning balance, total received, transaction count, and public explorer links.',
-  },
-  {
-    titlePt:
-      'Username & E-mail (GitHub Commits + npm + WhatsMyName + Extrator de Bio + Holehe + XposedOrNot)',
-    titleEn:
-      'Username & Email (GitHub Commits + npm + WhatsMyName + Bio Extractor + Holehe + XposedOrNot)',
-    statusPt: 'Fase 1 + Fase 2 (HIBP)',
-    statusEn: 'Phase 1 + Phase 2 (HIBP)',
-    descPt:
-      'Localiza redes no WhatsMyName e APIs públicas (GitHub, GitLab, Reddit, Keybase, HN, Bluesky, Dev.to), extrai e-mails vinculados em commits públicos do GitHub, pacotes npm e bios, gera pivôs públicos de Instagram (Wayback + Dork) e verifica exposições no XposedOrNot / HIBP (sem senhas).',
-    descEn:
-      'Checks WhatsMyName and public APIs, extracts linked emails from GitHub public commits, npm registry, and bios, generates public Instagram pivots (Wayback + Dork), and checks breaches via XposedOrNot / HIBP (no passwords).',
-  },
-  {
-    titlePt: 'CNPJ, Empresas, CEP & Diários Oficiais (BrasilAPI + ViaCEP + Compras.gov + Querido Diário)',
-    titleEn: 'CNPJ, Companies, ZIP & Official Gazettes (BrasilAPI + ViaCEP + Compras.gov + Querido Diário)',
+    titlePt: 'CNPJ, Empresas & Diários Oficiais (BrasilAPI + ReceitaWS fallback + Compras.gov + Querido Diário)',
+    titleEn: 'CNPJ, Companies & Official Gazettes (BrasilAPI + ReceitaWS fallback + Compras.gov + Querido Diário)',
     statusPt: 'Fase 1 + Fase 2 (Transparência)',
     statusEn: 'Phase 1 + Phase 2 (Transparency)',
     descPt:
-      'Consulta Receita Federal (QSA, contatos e CEP) via BrasilAPI, endereços via ViaCEP/BrasilAPI v2, contratos públicos no Compras.gov.br, diários municipais no Querido Diário (OKBR) e sanções CEIS com chave do Portal da Transparência.',
+      'Consulta Receita Federal via BrasilAPI (razão social, QSA de sócios, contatos e CEP), com fallback automático para a ReceitaWS se a BrasilAPI falhar; contratos públicos no Compras.gov.br, diários municipais no Querido Diário (OKBR) e pivôs PNCP. Com chave do Portal da Transparência em Configurações, consulta sanções CEIS.',
     descEn:
-      'Queries corporate registry (QSA, contacts, ZIP) via BrasilAPI, addresses via ViaCEP, public contracts on Compras.gov.br, municipal gazettes via Querido Diário, and CEIS sanctions with Transparency Portal key.',
+      'Queries Brazilian corporate registry via BrasilAPI (partners QSA, contacts, ZIP) with automatic ReceitaWS fallback, public contracts on Compras.gov.br, municipal gazettes via Querido Diário, and CEIS sanctions with a user Transparency Portal key.',
+  },
+  {
+    titlePt: 'CEP / Endereço (BrasilAPI CEP v2 + ViaCEP)',
+    titleEn: 'ZIP / CEP Address (BrasilAPI CEP v2 + ViaCEP)',
+    statusPt: 'Fase 1 — Sem chave',
+    statusEn: 'Phase 1 — No key',
+    descPt:
+      'Retorna logradouro, bairro, cidade/UF, DDD e coordenadas aproximadas com link direto para o mapa.',
+    descEn:
+      'Returns street, neighborhood, city/state, area code and coordinates with a direct map link.',
   },
   {
     titlePt: 'Processos Judiciais CNJ (DataJud + Jusbrasil)',
@@ -71,14 +58,74 @@ const GUIDES = [
       'Validates 20-digit CNJ numbers, identifies the court, and queries DataJud public API when configured in Settings.',
   },
   {
-    titlePt: 'Recursos Avançados do Quadro (Auto-Scan, Correlações, Smart Input, Lote & OCR)',
-    titleEn: 'Advanced Board Tools (Auto-Scan, Correlations, Smart Input, Batch & OCR)',
-    statusPt: 'Nativo no Quadro',
-    statusEn: 'Built into Board',
+    titlePt: 'E-mail (MX + Gravatar + GitHub + Holehe + XposedOrNot + HIBP)',
+    titleEn: 'Email (MX + Gravatar + GitHub + Holehe + XposedOrNot + HIBP)',
+    statusPt: 'Fase 1 + Fase 2 (HIBP)',
+    statusEn: 'Phase 1 + Phase 2 (HIBP)',
     descPt:
-      'Auto-Scan recursivo em 2 níveis, motor de Correlações & Alertas (SPF/DMARC, vazamentos, pivôs centrais), visão em Tabela filtrável, Smart Input com detecção automática de tipo, Modo Lote (até 25 alvos), upload de imagem com EXIF + OCR local (Tesseract.js) + Busca Reversa, cache de 24h e exportação JSON/CSV/PNG.',
+      'Valida MX via Cloudflare DoH (fallback Google DoH), consulta Gravatar, GitHub Email Search e roda a verificação estilo Holehe (inspirada no Holehe de megadose, reimplementada): cerca de 60 serviços (Adobe, Atlassian, GitHub, Spotify, WordPress, Pinterest, Strava, Duolingo, Proton Mail, Snapchat, Docker, Firefox, LastPass…) são consultados para saber onde o e-mail está cadastrado, usando só endpoints de validação/login que NÃO notificam o alvo nem criam conta; módulos que disparam recuperação/confirmação ou cadastro (Discord, Facebook, Instagram, Mail.ru, Samsung) e sites adultos ficam de fora. Resultado provável por serviço, com dica mascarada quando o serviço a expõe, e contagem de verificados/encontrados/inconclusivos (bloqueio não prova ausência). Também traz empresa provável pelo domínio corporativo, busca web real (SerpApi/Google) e exposições no XposedOrNot (ou HIBP na Fase 2). Nunca exibe senhas nem dispara e-mail.',
     descEn:
-      '2-level recursive Auto-Scan, Correlations & Alerts engine, filterable Table view, Smart Input auto-detection, Batch mode (up to 25 targets), image EXIF + local OCR + Reverse Search, 24h cache, and JSON/CSV/PNG export.',
+      'Validates MX via Cloudflare DoH (Google DoH fallback), checks Gravatar, GitHub Email Search, and runs a Holehe-style check (inspired by megadose Holehe, reimplemented): ~60 services (Adobe, Atlassian, GitHub, Spotify, WordPress, Pinterest, Strava, Duolingo, Proton Mail, Snapchat, Docker, Firefox, LastPass…) are queried for account registration using only validation/login endpoints that do NOT notify the target or create accounts; recovery/confirmation or signup modules (Discord, Facebook, Instagram, Mail.ru, Samsung) and adult sites are excluded. Probable result per service, masked hint when exposed, and checked/found/inconclusive counts (a block does not prove absence). Also company guess from corporate domain, real web search (SerpApi/Google) and XposedOrNot breaches (or HIBP in Phase 2). Never exposes passwords or sends email.',
+  },
+  {
+    titlePt: 'Username (APIs + grandes redes + WhatsMyName completo)',
+    titleEn: 'Username (APIs + major networks + full WhatsMyName)',
+    statusPt: 'Fase 1 — Sem chave',
+    statusEn: 'Phase 1 — No key',
+    descPt:
+      'APIs públicas sem chave com avatar/bio (GitHub, GitLab, Reddit, Keybase, HackerNews, Bluesky, Dev.to, Hashnode, Mastodon, StackOverflow, Steam) = confirmado; checagem direta da URL pública nas grandes redes (Instagram, Facebook, TikTok, X, Threads, YouTube, LinkedIn, Pinterest, Snapchat, Twitch, Spotify, SoundCloud, Medium, Substack, Telegram, Discord, PlayStation, Xbox): 200+marcador = provável, só 200 = possível, bloqueio/login = inconclusivo. WhatsMyName oficial completo (~540 sites confiáveis, sem NSFW/anti-bot) com orçamento de ~25s e até 60 nós, busca web exata e variantes sugeridas separadas.',
+    descEn:
+      'Keyless public APIs with avatar/bio (GitHub, GitLab, Reddit, Keybase, HN, Bluesky, Dev.to, Hashnode, Mastodon, StackOverflow, Steam) = confirmed; direct public-profile checks on major networks (Instagram, Facebook, TikTok, X, Threads, YouTube, LinkedIn, Pinterest, Snapchat, Twitch, Spotify, SoundCloud, Medium, Substack, Telegram, Discord, PlayStation, Xbox): 200+marker = likely, 200 only = possible, block/login = inconclusive. Full official WhatsMyName (~540 reliable sites, no NSFW/anti-bot) with ~25s budget and up to 60 nodes, exact web search and separate variant suggestions.',
+  },
+  {
+    titlePt: 'Busca Web Real, Nome/Empresa, CPF & Telefone (SerpApi / Google Custom Search)',
+    titleEn: 'Real Web Search, Name/Company, CPF & Phone (SerpApi / Google Custom Search)',
+    statusPt: 'Fase 2 — Chave gratuita',
+    statusEn: 'Phase 2 — Free key',
+    descPt:
+      'Com SerpApi ou Google Custom Search (100/dia grátis) em Configurações, resultados web viram nós no quadro para CPF, telefone, nome, empresa e e-mail (sem scraping). Nome ganha pivôs Transparência/Escavador/empresa-sócio e Querido Diário; não há API pública gratuita de QSA reverso, então esse passo segue como pivô honesto. O quadro exporta relatório imprimível/PDF com nós, fontes, confiança e data.',
+    descEn:
+      'With SerpApi or Google Custom Search (100/day free) in Settings, web results become board nodes for CPF, phone, name, company and email (no scraping). Name gains Transparency/Escavador/company pivots and Querido Diário; there is no free public reverse-QSA API, so that step stays an honest pivot. The board exports a printable/PDF report with nodes, sources, confidence and date.',
+  },
+  {
+    titlePt: 'Placa Veicular & Chave Pix (formato + pivôs oficiais)',
+    titleEn: 'License Plate & Pix Key (format + official pivots)',
+    statusPt: 'Fase 1 — Sem chave',
+    statusEn: 'Phase 1 — No key',
+    descPt:
+      'Placa: valida formato antigo/Mercosul, converte entre formatos, estima a UF pela faixa de letras CONTRAN (provável) e gera pivôs Sinesp/Senatran/Detran/recall, menções no Querido Diário e busca web. Proprietário nunca é consultado (LGPD). Chave Pix: classifica CPF/CNPJ/e-mail/telefone/aleatória, valida dígitos e cria nó ligável do identificador para expandir; não consulta o DICT nem identifica titular — nunca faça pagamento de teste.',
+    descEn:
+      'Plate: validates old/Mercosul formats, converts between them, estimates state from CONTRAN letter ranges (probable) and provides Sinesp/Senatran/Detran/recall pivots, Querido Diário mentions and web search. Owner is never queried (LGPD). Pix key: classifies CPF/CNPJ/email/phone/random, validates check digits and creates a linkable node; it never queries DICT or identifies the holder — never make a test payment.',
+  },
+  {
+    titlePt: 'Quadro: expansão em cadeia, conexões, linha do tempo e JSON',
+    titleEn: 'Board: chain expansion, connections, timeline and JSON',
+    statusPt: 'Fase 1 — Sem chave',
+    statusEn: 'Phase 1 — No key',
+    descPt:
+      'Botão Expandir em cadeia expande nós não investigados até profundidade 2 (limite de 12 expansões, com cancelar). Nós com muitas conexões ganham selo ×N. O relatório PDF inclui linha do tempo dos nós com data detectável. Exportar/Importar JSON restaura nós e arestas da investigação. CNPJ soma contratos PNCP, sócios com documento mascarado e sanções CEIS+CNEP; processo traz andamentos DataJud; IP traz AbuseIPDB (chave grátis) e mapa OpenStreetMap; domínio traz screenshot do urlscan.',
+    descEn:
+      'Chain expansion expands uninvestigated nodes up to depth 2 (12-expansion cap, cancellable). Highly connected nodes get a ×N badge. The PDF report includes a timeline of dated nodes. JSON export/import restores nodes and edges. CNPJ adds PNCP contracts, partners with masked documents and CEIS+CNEP sanctions; lawsuits include DataJud movements; IP includes AbuseIPDB (free key) and an OpenStreetMap link; domains include the urlscan screenshot.',
+  },
+  {
+    titlePt: 'Cruzamento de dados: sócio, contato compartilhado e parentesco (hipótese)',
+    titleEn: 'Cross-data: partners, shared contact and kinship (hypothesis)',
+    statusPt: 'Fase 1 + chaves gratuitas',
+    statusEn: 'Phase 1 + free keys',
+    descPt:
+      'Ao expandir um CNPJ, cada sócio do QSA (até 5) é cruzado com busca web (SerpApi/Google, chave gratuita) e Querido Diário para achar outras empresas e menções; endereço, telefone e e-mail da empresa são buscados exatos para revelar outras empresas com o mesmo contato (sinal de grupo econômico). Com a chave do Portal da Transparência, sócios (até 3) são consultados por nome em sanções CEIS/CNEP e como servidor federal. Sobrenome incomum compartilhado entre sócios gera nó de possível parentesco marcado como HIPÓTESE. Limite central: homônimos — resultado por nome nunca prova identidade; confirme documento mascarado, cidade e contexto antes de afirmar.',
+    descEn:
+      'Expanding a CNPJ cross-checks each QSA partner (up to 5) via web search (SerpApi/Google, free key) and Querido Diário for other companies and mentions; the company address, phone and email are searched verbatim to reveal other companies sharing the same contact (an economic-group signal). With a Transparency Portal key, partners (up to 3) are checked by name for CEIS/CNEP sanctions and federal-servant status. A shared uncommon surname between partners creates a possible-kinship node marked as a HYPOTHESIS. Key limit: homonyms — a name match never proves identity; confirm masked document, city and context before asserting.',
+  },
+  {
+    titlePt: 'Imagens (EXIF + OCR Local + Busca Reversa)',
+    titleEn: 'Images (EXIF + Local OCR + Reverse Search)',
+    statusPt: '100% Local no Navegador',
+    statusEn: '100% Local in Browser',
+    descPt:
+      'Extrai metadados EXIF/GPS (exifr), calcula SHA-256, executa OCR local com Tesseract.js e gera links para busca reversa no Google Lens, Yandex e Bing.',
+    descEn:
+      'Extracts EXIF/GPS metadata (exifr), computes SHA-256, runs local OCR with Tesseract.js, and provides Google Lens, Yandex, and Bing reverse search links.',
   },
 ];
 
@@ -115,8 +162,8 @@ export default function DocsPage() {
         </div>
         <p className="mt-2 text-sm text-zinc-400">
           {isPt
-            ? 'Todas as fontes OSINT integradas (Fase 1, Fase 2, SpiderFoot, Cybertrace e Photon Crawler), cache de 24h e limites.'
-            : 'All integrated OSINT sources (Phase 1, Phase 2, SpiderFoot, Cybertrace & Photon Crawler), 24h cache, and limits.'}
+            ? 'Fontes conectadas, cache de 24h, deduplicação automática, níveis de confiança e limites.'
+            : 'Connected sources, 24h cache, automatic deduplication, confidence levels, and limits.'}
         </p>
 
         <div className="mt-8 space-y-4">
@@ -151,6 +198,7 @@ export default function DocsPage() {
               : 'Hunter uses only official public sources and never returns restricted private CPF/phone records or leaked passwords. Repeated queries use a 24h cache to respect API rate limits.'}
           </div>
         </div>
+        <AdSlot slotId={process.env.NEXT_PUBLIC_ADSENSE_SLOT_DOCS} />
       </main>
     </div>
   );
