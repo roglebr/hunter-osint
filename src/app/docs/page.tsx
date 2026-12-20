@@ -68,14 +68,14 @@ const GUIDES = [
       'Validates MX via Cloudflare DoH (Google DoH fallback), checks Gravatar, GitHub Email Search, Holehe-style check, and public breaches via XposedOrNot (or HIBP in Phase 2), in parallel with retries. Never exposes passwords.',
   },
   {
-    titlePt: 'Username (GitHub, Reddit, Keybase, HN, Bluesky + WhatsMyName)',
-    titleEn: 'Username (GitHub, Reddit, Keybase, HN, Bluesky + WhatsMyName)',
+    titlePt: 'Username (APIs + grandes redes + WhatsMyName completo)',
+    titleEn: 'Username (APIs + major networks + full WhatsMyName)',
     statusPt: 'Fase 1 — Sem chave',
     statusEn: 'Phase 1 — No key',
     descPt:
-      'Consulta APIs públicas com avatar (GitHub, Reddit, Keybase, HackerNews, Bluesky) e verifica até ~120 sites do WhatsMyName oficial (só checagens confiáveis com e_string, sem NSFW/anti-bot) com concorrência limitada e timeout curto.',
+      'APIs públicas sem chave com avatar/bio (GitHub, GitLab, Reddit, Keybase, HackerNews, Bluesky, Dev.to, Hashnode, Mastodon, StackOverflow, Steam) = confirmado; checagem direta da URL pública nas grandes redes (Instagram, Facebook, TikTok, X, Threads, YouTube, LinkedIn, Pinterest, Snapchat, Twitch, Spotify, SoundCloud, Medium, Substack, Telegram, Discord, PlayStation, Xbox): 200+marcador = provável, só 200 = possível, bloqueio/login = inconclusivo. WhatsMyName oficial completo (~540 sites confiáveis, sem NSFW/anti-bot) com orçamento de ~25s e até 60 nós, busca web exata e variantes sugeridas separadas.',
     descEn:
-      'Queries public APIs (GitHub, Reddit, Keybase, HN, Bluesky) and checks the official WhatsMyName dataset (wmn-data.json) with bounded concurrency and timeouts.',
+      'Keyless public APIs with avatar/bio (GitHub, GitLab, Reddit, Keybase, HN, Bluesky, Dev.to, Hashnode, Mastodon, StackOverflow, Steam) = confirmed; direct public-profile checks on major networks (Instagram, Facebook, TikTok, X, Threads, YouTube, LinkedIn, Pinterest, Snapchat, Twitch, Spotify, SoundCloud, Medium, Substack, Telegram, Discord, PlayStation, Xbox): 200+marker = likely, 200 only = possible, block/login = inconclusive. Full official WhatsMyName (~540 reliable sites, no NSFW/anti-bot) with ~25s budget and up to 60 nodes, exact web search and separate variant suggestions.',
   },
   {
     titlePt: 'Busca Web Real, Nome/Empresa, CPF & Telefone (SerpApi / Google Custom Search)',
