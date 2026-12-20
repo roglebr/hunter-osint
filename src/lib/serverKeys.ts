@@ -41,22 +41,26 @@ export function decryptKeys(token: string | undefined): UserApiKeys {
   }
 }
 
-function hasUpstash(): boolean {
-  return Boolean(
-    process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
-  );
+function getRedisConfig(): { url: string; token: string } | null {
+  const url =
+    process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token =
+    process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  if (url && token) return { url, token };
+  return null;
 }
 
 export async function getCloudKeys(userId: string): Promise<{
   keys: UserApiKeys;
   storageMode: 'upstash' | 'encrypted-cookie';
 }> {
-  if (hasUpstash()) {
+  const redis = getRedisConfig();
+  if (redis) {
     try {
-      const url = `${process.env.UPSTASH_REDIS_REST_URL}/get/hunter_keys_${encodeURIComponent(userId)}`;
+      const url = `${redis.url}/get/hunter_keys_${encodeURIComponent(userId)}`;
       const res = await fetch(url, {
         headers: {
-          Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}`,
+          Authorization: `Bearer ${redis.token}`,
         },
       });
       if (res.ok) {
@@ -81,13 +85,14 @@ export async function saveCloudKeys(
   keys: UserApiKeys
 ): Promise<'upstash' | 'encrypted-cookie'> {
   const encrypted = encryptKeys(keys);
-  if (hasUpstash()) {
+  const redis = getRedisConfig();
+  if (redis) {
     try {
-      const url = `${process.env.UPSTASH_REDIS_REST_URL}/set/hunter_keys_${encodeURIComponent(userId)}`;
+      const url = `${redis.url}/set/hunter_keys_${encodeURIComponent(userId)}`;
       const res = await fetch(url, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}`,
+          Authorization: `Bearer ${redis.token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(encrypted),
