@@ -1,5 +1,5 @@
-import { DiscoveredEntity } from '../types';
-import { formatCPF, isValidCPF, onlyDigits } from './utils';
+import { DiscoveredEntity, UserApiKeys } from '../types';
+import { fetchJson, formatCPF, isValidCPF, onlyDigits } from './utils';
 
 const CPF_REGION_BY_9TH_DIGIT: Record<string, string> = {
   '0': 'RS',
@@ -16,7 +16,8 @@ const CPF_REGION_BY_9TH_DIGIT: Record<string, string> = {
 
 export async function investigateCPF(
   rawInput: string,
-  includeMockFallback = false
+  includeMockFallback = false,
+  apiKeys?: UserApiKeys
 ): Promise<{
   discoveries: DiscoveredEntity[];
   sourceSummary: string[];
@@ -55,14 +56,74 @@ export async function investigateCPF(
     source: 'Algoritmo Receita Federal',
   });
 
-  discoveries.push({
-    type: 'social',
-    label: 'Consultar Portal da Transparência',
-    value: `https://portaldatransparencia.gov.br/busca?termo=${digits}`,
-    relation: 'Pivô OSINT Público',
-    subtitle: 'Servidores, auxílios e contratos públicos',
-    source: 'OSINT Pivot',
-  });
+  const masked = `***.${digits.slice(3, 6)}.${digits.slice(6, 9)}-**`;
+  const maskedAlt = `${digits.slice(0, 3)}.***.***-${digits.slice(9)}`;
+  updatedDetails.cpfMascarado = masked;
+
+  const pivots: Array<[string, string, string]> = [
+    ['Portal da Transparência', `https://portaldatransparencia.gov.br/busca?termo=${digits}`, 'Servidores, auxílios, sanções e contratos'],
+    ['Google — CPF formatado', `https://www.google.com/search?q=${encodeURIComponent(`"${formatted}"`)}`, 'Menções públicas exatas'],
+    ['Google — CPF mascarado', `https://www.google.com/search?q=${encodeURIComponent(`"${masked}" OR "${maskedAlt}"`)}`, 'Diários oficiais e editais'],
+    ['Bing — CPF', `https://www.bing.com/search?q=${encodeURIComponent(`"${formatted}" OR "${digits}"`)}`, 'Menções públicas exatas'],
+    ['Jusbrasil', `https://www.jusbrasil.com.br/busca?q=${encodeURIComponent(formatted)}`, 'Processos e diários da Justiça'],
+    ['Escavador', `https://www.escavador.com/busca?q=${encodeURIComponent(formatted)}`, 'Processos, diários e publicações'],
+    ['Querido Diário', `https://queridodiario.ok.org.br/pesquisa?term=${encodeURIComponent(masked)}`, 'Diários oficiais municipais'],
+  ];
+  for (const [label, url, subtitle] of pivots) {
+    discoveries.push({ type: 'social', label: `Consultar ${label}`, value: url, relation: 'Pivô OSINT público', subtitle, source: 'OSINT Pivot', confidence: 'possível' });
+  }
+  sourceSummary.push('Pivôs públicos (Transparência, Google, Jusbrasil, Escavador)');
+
+  const qd = await fetchJson<{ gazettes?: Array<{ territory_name?: string; date?: string; url?: string; excerpts?: string[] }> }>(
+    `https://api.queridodiario.ok.org.br/gazettes?querystring=${encodeURIComponent(`"${masked}"`)}&size=5&excerpt_size=200`, {}, { timeoutMs: 9000 });
+  if (qd.ok && qd.data?.gazettes?.length) {
+    sourceSummary.push('Querido Diário (OKBR)');
+    for (const g of qd.data.gazettes.slice(0, 5)) {
+      discoveries.push({
+        type: 'metadata',
+        label: `Diário oficial: ${g.territory_name ?? 'município'} ${g.date ?? ''}`.trim(),
+        value: g.url ?? 'https://queridodiario.ok.org.br',
+        relation: 'Menção ao CPF mascarado',
+        subtitle: (g.excerpts?.[0] ?? '').replace(/<[^>]+>/g, '').slice(0, 180) || undefined,
+        source: 'Querido Diário',
+        confidence: 'provável',
+      });
+    }
+  } else if (!qd.ok) {
+    warnings.push('Querido Diário indisponível no momento; use o pivô de consulta.');
+  }
+
+  const tKey = apiKeys?.transparenciaKey?.trim();
+  if (tKey) {
+    const endpoints: Array<[string, string]> = [
+      ['Servidor federal', `https://api.portaldatransparencia.gov.br/api-de-dados/servidores?cpf=${digits}&pagina=1`],
+      ['Sanção CEIS', `https://api.portaldatransparencia.gov.br/api-de-dados/ceis?cpfSancionado=${digits}&pagina=1`],
+      ['Sanção CNEP', `https://api.portaldatransparencia.gov.br/api-de-dados/cnep?cpfSancionado=${digits}&pagina=1`],
+    ];
+    const results = await Promise.allSettled(endpoints.map(([, url]) =>
+      fetchJson<unknown[]>(url, { headers: { "chave-api-dados": tKey } }, { timeoutMs: 9000 })));
+    let anyHit = false;
+    results.forEach((r, i) => {
+      if (r.status === 'fulfilled' && r.value.ok && Array.isArray(r.value.data) && r.value.data.length) {
+        anyHit = true;
+        const first = r.value.data[0] as Record<string, unknown>;
+        const nome = (first?.servidor as Record<string, unknown> | undefined)?.nome ?? first?.nomeSancionado ?? first?.nome ?? '';
+        discoveries.push({
+          type: nome ? 'name' : 'metadata',
+          label: nome ? String(nome) : endpoints[i][0],
+          value: nome ? String(nome) : `https://portaldatransparencia.gov.br/busca?termo=${digits}`,
+          relation: endpoints[i][0],
+          subtitle: `${r.value.data.length} registro(s) no Portal da Transparência`,
+          source: 'Portal da Transparência (API)',
+          confidence: 'confirmado',
+        });
+      }
+    });
+    sourceSummary.push('Portal da Transparência (API)');
+    if (!anyHit) warnings.push('Portal da Transparência: nenhum registro de servidor/sanção para este CPF.');
+  } else {
+    warnings.push('Configure a chave gratuita do Portal da Transparência em Configurações para consultar servidor federal e sanções (CEIS/CNEP) por CPF.');
+  }
 
   if (includeMockFallback) {
     discoveries.push(

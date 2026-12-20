@@ -1,6 +1,6 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { DiscoveredEntity } from '../types';
-import { onlyDigits } from './utils';
+import { fetchJson, onlyDigits } from './utils';
 
 const DDD_TO_STATE: Record<string, string> = {
   '11': 'São Paulo (Capital/RM) - SP',
@@ -121,6 +121,33 @@ export async function investigatePhone(
     source: 'OSINT Pivot',
   });
 
+  if (ddd) {
+    const dddRes = await fetchJson<{ state?: string; cities?: string[] }>(`https://brasilapi.com.br/api/ddd/v1/${ddd}`, {}, { timeoutMs: 8000 });
+    if (dddRes.ok && dddRes.data?.cities?.length) {
+      sourceSummary.push('BrasilAPI DDD');
+      updatedDetails.uf = dddRes.data.state ?? null;
+      updatedDetails.cidadesDdd = dddRes.data.cities.length;
+      discoveries.push({ type: 'metadata', label: `DDD ${ddd} — ${dddRes.data.state ?? ''} (${dddRes.data.cities.length} cidades)`, value: dddRes.data.cities.slice(0, 12).join(', '), relation: 'Cobertura do DDD', subtitle: 'Cidades atendidas pelo DDD (BrasilAPI)', source: 'BrasilAPI', confidence: 'confirmado' });
+    }
+  }
+  const nationalFmt = parsed?.formatNational() || e164;
+  const variants = [nationalFmt, e164, waDigits, national];
+  const pivots: Array<[string, string, string]> = [
+    ['Telegram', `https://t.me/+${waDigits}`, 'Abrir perfil/conversa se houver conta'],
+    ['Google — número exato', `https://www.google.com/search?q=${encodeURIComponent(variants.map((v) => `"${v}"`).join(' OR '))}`, 'Anúncios, empresas e menções públicas'],
+    ['Bing — número exato', `https://www.bing.com/search?q=${encodeURIComponent(`"${nationalFmt}" OR "${waDigits}"`)}`, 'Menções públicas'],
+    ['Truecaller', `https://www.truecaller.com/search/br/${waDigits}`, 'Identificação colaborativa (pode pedir login)'],
+    ['Quem me ligou', `https://www.google.com/search?q=${encodeURIComponent(`"${nationalFmt}" quem me ligou OR golpe OR spam`)}`, 'Relatos de spam/golpe'],
+    ['Reclame Aqui', `https://www.reclameaqui.com.br/busca/?q=${encodeURIComponent(nationalFmt)}`, 'Reclamações citando o número'],
+  ];
+  for (const [label, url, subtitle] of pivots) discoveries.push({ type: 'social', label: `Consultar ${label}`, value: url, relation: 'Pivô OSINT público', subtitle, source: 'OSINT Pivot', confidence: 'possível' });
+  sourceSummary.push('Pivôs públicos (Google, Telegram, Truecaller)');
+  const qd = await fetchJson<{ gazettes?: Array<{ territory_name?: string; date?: string; url?: string; excerpts?: string[] }> }>(`https://api.queridodiario.ok.org.br/gazettes?querystring=${encodeURIComponent(`"${nationalFmt}"`)}&size=5&excerpt_size=200`, {}, { timeoutMs: 9000 });
+  if (qd.ok && qd.data?.gazettes?.length) {
+    sourceSummary.push('Querido Diário (OKBR)');
+    for (const g of qd.data.gazettes.slice(0, 5)) discoveries.push({ type: 'metadata', label: `Diário oficial: ${g.territory_name ?? 'município'} ${g.date ?? ''}`.trim(), value: g.url ?? 'https://queridodiario.ok.org.br', relation: 'Menção ao telefone', subtitle: (g.excerpts?.[0] ?? '').replace(/<[^>]+>/g, '').slice(0, 180) || undefined, source: 'Querido Diário', confidence: 'provável' });
+  }
+
   if (includeMockFallback) {
     discoveries.push({
       type: 'name',
@@ -133,7 +160,7 @@ export async function investigatePhone(
     });
   } else {
     warnings.push(
-      'Identificação de titular por telefone requer API comercial (LGPD). Dados locais de DDD/WhatsApp gerados.'
+      'Titular/operadora atual exigem API comercial (LGPD/portabilidade); acima estão DDD, mensageiros e menções públicas reais.'
     );
   }
 
