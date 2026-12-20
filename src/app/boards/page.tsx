@@ -15,9 +15,11 @@ import { Navbar } from '@/components/Navbar';
 import { deleteBoard, loadBoards, upsertBoard } from '@/lib/boardsStore';
 import { ENTITY_CONFIG, STARTER_TYPES } from '@/lib/entityConfig';
 import { EntityType, InvestigationBoard } from '@/lib/types';
+import { useAuth } from '@/lib/useAuth';
 
 export default function BoardsPage() {
   const router = useRouter();
+  const { user, loading } = useAuth({ requireAuth: true });
   const [boards, setBoards] = useState<InvestigationBoard[]>([]);
   const [search, setSearch] = useState('');
   const [showNewModal, setShowNewModal] = useState(false);
@@ -26,8 +28,10 @@ export default function BoardsPage() {
   const [starterValue, setStarterValue] = useState('');
 
   useEffect(() => {
-    setBoards(loadBoards());
-  }, []);
+    if (user?.userId) {
+      setBoards(loadBoards(user.userId));
+    }
+  }, [user?.userId]);
 
   const filtered = boards.filter((b) =>
     b.title.toLowerCase().includes(search.toLowerCase())
@@ -35,6 +39,7 @@ export default function BoardsPage() {
 
   function handleCreateBoard(e: React.FormEvent) {
     e.preventDefault();
+    if (!user?.userId) return;
     const id = `board-${Date.now()}`;
     const trimmedVal = starterValue.trim();
     const title =
@@ -70,12 +75,21 @@ export default function BoardsPage() {
       edges: [],
     };
 
-    upsertBoard(board);
+    upsertBoard(board, user.userId);
     router.push(`/boards/${id}`);
   }
 
   function handleDelete(id: string) {
-    setBoards(deleteBoard(id));
+    if (!user?.userId) return;
+    setBoards(deleteBoard(id, user.userId));
+  }
+
+  if (loading || !user) {
+    return (
+      <div className="min-h-screen bg-zinc-950 text-zinc-400 flex items-center justify-center text-xs font-mono">
+        Verificando sessão...
+      </div>
+    );
   }
 
   return (

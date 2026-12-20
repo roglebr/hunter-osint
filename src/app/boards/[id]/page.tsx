@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import { BoardWorkspace } from '@/components/BoardWorkspace';
 import { getBoardById } from '@/lib/boardsStore';
 import { InvestigationBoard } from '@/lib/types';
+import { useAuth } from '@/lib/useAuth';
 
 function LoadingRadar() {
   return (
@@ -26,16 +27,17 @@ function LoadingRadar() {
 
 function BoardDetailContent() {
   const params = useParams<{ id: string }>();
+  const { user, loading } = useAuth({ requireAuth: true });
   const [board, setBoard] = useState<InvestigationBoard | null | undefined>(undefined);
 
   useEffect(() => {
     const id = params?.id;
-    if (!id) return;
-    const found = getBoardById(id);
+    if (!id || !user?.userId) return;
+    const found = getBoardById(id, user.userId);
     setBoard(found ?? null);
-  }, [params?.id]);
+  }, [params?.id, user?.userId]);
 
-  if (board === undefined) {
+  if (loading || !user || board === undefined) {
     return <LoadingRadar />;
   }
 
@@ -44,7 +46,7 @@ function BoardDetailContent() {
       <div className="flex h-screen w-screen flex-col items-center justify-center bg-zinc-950 text-white px-4 text-center">
         <h1 className="font-display text-2xl">QUADRO NÃO ENCONTRADO</h1>
         <p className="mt-2 text-sm text-zinc-400">
-          Este quadro não existe no armazenamento local.
+          Este quadro não pertence à sua conta ou foi removido.
         </p>
         <Link
           href="/boards"
@@ -56,7 +58,7 @@ function BoardDetailContent() {
     );
   }
 
-  return <BoardWorkspace initialBoard={board} />;
+  return <BoardWorkspace initialBoard={board} userId={user.userId} />;
 }
 
 export default function BoardDetailPage() {

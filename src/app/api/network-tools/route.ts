@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getServerSession } from '@/lib/auth';
 import { fetchWithTimeout } from '@/lib/osint/utils';
 
 function isPrivateOrLocalHost(hostname: string): boolean {
@@ -64,6 +65,11 @@ function parseUserAgent(ua: string) {
 }
 
 export async function GET(req: NextRequest) {
+  const session = await getServerSession();
+  if (!session) {
+    return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+  }
+
   const ua = req.headers.get('user-agent') || 'Desconhecido';
   const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
   const realIp = req.headers.get('x-real-ip');
@@ -89,6 +95,11 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const session = await getServerSession();
+  if (!session) {
+    return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+  }
+
   try {
     const body = (await req.json()) as { action?: string; value?: string };
     const action = body.action;

@@ -1,96 +1,91 @@
 import { InvestigationBoard } from './types';
 
-const STORAGE_KEY = 'huntter_clone_boards_v1';
+function getStorageKey(userId: string): string {
+  return `hunter_boards_v2_${userId}`;
+}
 
-const SEED_BOARDS: InvestigationBoard[] = [
-  {
-    id: 'demo-registro-br',
-    title: 'Exemplo: Infraestrutura Registro.br',
-    description: 'Quadro demonstrativo conectando domínio .br, CNPJ, IP e contatos públicos.',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    nodes: [
-      {
-        id: 'n-domain-1',
-        type: 'entity',
-        position: { x: 100, y: 180 },
-        data: {
-          label: 'registro.br',
-          value: 'registro.br',
-          type: 'domain',
-          subtitle: 'Clique em Investigar para expandir ao vivo',
-          source: 'Entrada Inicial',
+function createInitialBoards(): InvestigationBoard[] {
+  return [
+    {
+      id: 'demo-registro-br',
+      title: 'Exemplo: Infraestrutura Registro.br',
+      description:
+        'Quadro demonstrativo no seu ambiente individual conectando domínio .br e CNPJ.',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      nodes: [
+        {
+          id: 'n-domain-1',
+          type: 'entity',
+          position: { x: 100, y: 180 },
+          data: {
+            label: 'registro.br',
+            value: 'registro.br',
+            type: 'domain',
+            subtitle: 'Clique em Investigar para expandir ao vivo',
+            source: 'Entrada Inicial',
+          },
         },
-      },
-      {
-        id: 'n-cnpj-1',
-        type: 'entity',
-        position: { x: 460, y: 80 },
-        data: {
-          label: '05.506.560/0001-36',
-          value: '05.506.560/0001-36',
-          type: 'cnpj',
-          subtitle: 'NIC.br — Núcleo de Informação e Coordenação',
-          source: 'RDAP Registro.br',
+        {
+          id: 'n-cnpj-1',
+          type: 'entity',
+          position: { x: 460, y: 120 },
+          data: {
+            label: '05.506.560/0001-36',
+            value: '05.506.560/0001-36',
+            type: 'cnpj',
+            subtitle: 'NIC.br — Núcleo de Informação e Coordenação',
+            source: 'RDAP Registro.br',
+          },
         },
-      },
-      {
-        id: 'n-username-1',
-        type: 'entity',
-        position: { x: 460, y: 290 },
-        data: {
-          label: '@nicbr',
-          value: 'nicbr',
-          type: 'username',
-          subtitle: 'Investigar redes públicas',
-          source: 'OSINT',
+      ],
+      edges: [
+        {
+          id: 'e-1',
+          source: 'n-domain-1',
+          target: 'n-cnpj-1',
+          label: 'CNPJ Titular',
+          animated: true,
         },
-      },
-    ],
-    edges: [
-      {
-        id: 'e-1',
-        source: 'n-domain-1',
-        target: 'n-cnpj-1',
-        label: 'CNPJ Titular',
-        animated: true,
-      },
-      {
-        id: 'e-2',
-        source: 'n-domain-1',
-        target: 'n-username-1',
-        label: 'Organização',
-      },
-    ],
-  },
-];
+      ],
+    },
+  ];
+}
 
-export function loadBoards(): InvestigationBoard[] {
-  if (typeof window === 'undefined') return SEED_BOARDS;
+export function loadBoards(userId: string): InvestigationBoard[] {
+  if (typeof window === 'undefined' || !userId) return [];
+  const key = getStorageKey(userId);
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_BOARDS));
-      return SEED_BOARDS;
+      const seed = createInitialBoards();
+      window.localStorage.setItem(key, JSON.stringify(seed));
+      return seed;
     }
     const parsed = JSON.parse(raw) as InvestigationBoard[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : SEED_BOARDS;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return SEED_BOARDS;
+    return [];
   }
 }
 
-export function saveBoards(boards: InvestigationBoard[]): void {
-  if (typeof window === 'undefined') return;
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(boards));
+export function saveBoards(boards: InvestigationBoard[], userId: string): void {
+  if (typeof window === 'undefined' || !userId) return;
+  window.localStorage.setItem(getStorageKey(userId), JSON.stringify(boards));
 }
 
-export function getBoardById(id: string): InvestigationBoard | undefined {
-  return loadBoards().find((b) => b.id === id);
+export function getBoardById(
+  id: string,
+  userId: string
+): InvestigationBoard | undefined {
+  return loadBoards(userId).find((b) => b.id === id);
 }
 
-export function upsertBoard(board: InvestigationBoard): InvestigationBoard[] {
-  const boards = loadBoards();
+export function upsertBoard(
+  board: InvestigationBoard,
+  userId: string
+): InvestigationBoard[] {
+  const boards = loadBoards(userId);
   const idx = boards.findIndex((b) => b.id === board.id);
   const updated = { ...board, updatedAt: new Date().toISOString() };
   if (idx >= 0) {
@@ -98,12 +93,12 @@ export function upsertBoard(board: InvestigationBoard): InvestigationBoard[] {
   } else {
     boards.unshift(updated);
   }
-  saveBoards(boards);
+  saveBoards(boards, userId);
   return boards;
 }
 
-export function deleteBoard(id: string): InvestigationBoard[] {
-  const boards = loadBoards().filter((b) => b.id !== id);
-  saveBoards(boards);
+export function deleteBoard(id: string, userId: string): InvestigationBoard[] {
+  const boards = loadBoards(userId).filter((b) => b.id !== id);
+  saveBoards(boards, userId);
   return boards;
 }

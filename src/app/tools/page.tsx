@@ -16,6 +16,7 @@ import {
 import { Navbar } from '@/components/Navbar';
 import { upsertBoard } from '@/lib/boardsStore';
 import { EntityType, InvestigateResponse, InvestigationBoard } from '@/lib/types';
+import { useAuth } from '@/lib/useAuth';
 
 type ToolTab = 'unshorten' | 'ip' | 'ua-headers' | 'myip';
 
@@ -49,6 +50,7 @@ interface MyIpInfo {
 
 export default function NetworkToolsPage() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth({ requireAuth: true });
   const [tab, setTab] = useState<ToolTab>('unshorten');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +82,7 @@ export default function NetworkToolsPage() {
   }, [tab, myIp]);
 
   function openInBoard(type: EntityType, value: string) {
+    if (!user?.userId) return;
     const id = `board-${Date.now()}`;
     const board: InvestigationBoard = {
       id,
@@ -103,8 +106,16 @@ export default function NetworkToolsPage() {
       ],
       edges: [],
     };
-    upsertBoard(board);
+    upsertBoard(board, user.userId);
     router.push(`/boards/${id}`);
+  }
+
+  if (authLoading || !user) {
+    return (
+      <div className="min-h-screen bg-zinc-950 text-zinc-400 flex items-center justify-center text-xs font-mono">
+        Verificando sessão...
+      </div>
+    );
   }
 
   async function handleUnshorten(e: React.FormEvent) {

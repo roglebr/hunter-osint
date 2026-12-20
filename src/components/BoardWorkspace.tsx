@@ -43,9 +43,10 @@ import {
 
 interface BoardWorkspaceProps {
   initialBoard: InvestigationBoard;
+  userId: string;
 }
 
-export function BoardWorkspace({ initialBoard }: BoardWorkspaceProps) {
+export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
   const [boardTitle, setBoardTitle] = useState(initialBoard.title);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<InvestigationNodeData>>(
     initialBoard.nodes as Node<InvestigationNodeData>[]
@@ -92,13 +93,16 @@ export function BoardWorkspace({ initialBoard }: BoardWorkspaceProps) {
       animated: e.animated,
     }));
 
-    upsertBoard({
-      ...initialBoard,
-      title: boardTitle,
-      nodes: cleanNodes,
-      edges: cleanEdges,
-    });
-  }, [nodes, edges, boardTitle, initialBoard]);
+    upsertBoard(
+      {
+        ...initialBoard,
+        title: boardTitle,
+        nodes: cleanNodes,
+        edges: cleanEdges,
+      },
+      userId
+    );
+  }, [nodes, edges, boardTitle, initialBoard, userId]);
 
   const handleInvestigateNode = useCallback(
     async (nodeId: string) => {

@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { BookOpen, LayoutGrid, Network } from 'lucide-react';
+import { BookOpen, LayoutGrid, LogIn, LogOut, Network, User } from 'lucide-react';
+import { useAuth } from '@/lib/useAuth';
 
 interface NavbarProps {
   lang?: 'pt' | 'en';
@@ -10,6 +11,8 @@ interface NavbarProps {
 }
 
 export function Navbar({ lang = 'pt', onToggleLang, showBoardLink = true }: NavbarProps) {
+  const { user, logout } = useAuth();
+
   return (
     <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-zinc-950/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
@@ -20,7 +23,7 @@ export function Navbar({ lang = 'pt', onToggleLang, showBoardLink = true }: Navb
           <span className="font-display text-xl tracking-wider text-white">HUNTER</span>
         </Link>
 
-        <nav className="flex items-center gap-2 sm:gap-4">
+        <nav className="flex items-center gap-2 sm:gap-3">
           {onToggleLang && (
             <div className="flex items-center rounded-full border border-zinc-800 bg-zinc-900/80 p-0.5 text-xs">
               <button
@@ -54,19 +57,48 @@ export function Navbar({ lang = 'pt', onToggleLang, showBoardLink = true }: Navb
 
           <Link
             href="/docs"
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/60 px-3.5 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+            className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/60 px-3.5 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
           >
             <BookOpen className="h-3.5 w-3.5 text-blue-400" />
-            {lang === 'en' ? 'Investigation Guides' : 'Guias de Investigação'}
+            {lang === 'en' ? 'Guides' : 'Guias'}
           </Link>
 
           {showBoardLink && (
             <Link
-              href="/boards"
+              href={user ? '/boards' : '/login'}
               className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-4 py-1.5 text-xs sm:text-sm font-semibold text-white hover:bg-blue-500 transition shadow-lg shadow-blue-600/20"
             >
               <LayoutGrid className="h-3.5 w-3.5" />
-              {lang === 'en' ? 'Open Workspace' : 'Acessar Painel'}
+              {lang === 'en' ? 'Workspace' : 'Meus Quadros'}
+            </Link>
+          )}
+
+          {user ? (
+            <div className="flex items-center gap-2">
+              <span
+                className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-300"
+                title={user.email}
+              >
+                <User className="h-3.5 w-3.5 text-emerald-400" />
+                {user.name}
+              </span>
+              <button
+                type="button"
+                onClick={logout}
+                className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:border-red-500/40 hover:text-red-300 transition"
+                title="Sair da conta"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Sair</span>
+              </button>
+            </div>
+          ) : (
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-zinc-300 hover:text-white transition"
+            >
+              <LogIn className="h-3.5 w-3.5 text-blue-400" />
+              Entrar
             </Link>
           )}
         </nav>

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getServerSession } from '@/lib/auth';
 import { investigateCNPJ } from '@/lib/osint/cnpjLookup';
 import { investigateCPF } from '@/lib/osint/cpfLookup';
 import { investigateDomain } from '@/lib/osint/domainLookup';
@@ -9,6 +10,11 @@ import { investigateUsername } from '@/lib/osint/usernameLookup';
 import { InvestigateRequest, InvestigateResponse } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
+  const session = await getServerSession();
+  if (!session) {
+    return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+  }
+
   try {
     const body = (await req.json()) as InvestigateRequest;
     const { type, value, includeMockFallback = false } = body;
