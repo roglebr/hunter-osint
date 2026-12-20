@@ -108,6 +108,16 @@ const GUIDES = [
       'Chain expansion expands uninvestigated nodes up to depth 2 (12-expansion cap, cancellable). Highly connected nodes get a ×N badge. The PDF report includes a timeline of dated nodes. JSON export/import restores nodes and edges. CNPJ adds PNCP contracts, partners with masked documents and CEIS+CNEP sanctions; lawsuits include DataJud movements; IP includes AbuseIPDB (free key) and an OpenStreetMap link; domains include the urlscan screenshot.',
   },
   {
+    titlePt: 'Cruzamento de dados: sócio, contato compartilhado e parentesco (hipótese)',
+    titleEn: 'Cross-data: partners, shared contact and kinship (hypothesis)',
+    statusPt: 'Fase 1 + chaves gratuitas',
+    statusEn: 'Phase 1 + free keys',
+    descPt:
+      'Ao expandir um CNPJ, cada sócio do QSA (até 5) é cruzado com busca web (SerpApi/Google, chave gratuita) e Querido Diário para achar outras empresas e menções; endereço, telefone e e-mail da empresa são buscados exatos para revelar outras empresas com o mesmo contato (sinal de grupo econômico). Com a chave do Portal da Transparência, sócios (até 3) são consultados por nome em sanções CEIS/CNEP e como servidor federal. Sobrenome incomum compartilhado entre sócios gera nó de possível parentesco marcado como HIPÓTESE. Limite central: homônimos — resultado por nome nunca prova identidade; confirme documento mascarado, cidade e contexto antes de afirmar.',
+    descEn:
+      'Expanding a CNPJ cross-checks each QSA partner (up to 5) via web search (SerpApi/Google, free key) and Querido Diário for other companies and mentions; the company address, phone and email are searched verbatim to reveal other companies sharing the same contact (an economic-group signal). With a Transparency Portal key, partners (up to 3) are checked by name for CEIS/CNEP sanctions and federal-servant status. A shared uncommon surname between partners creates a possible-kinship node marked as a HYPOTHESIS. Key limit: homonyms — a name match never proves identity; confirm masked document, city and context before asserting.',
+  },
+  {
     titlePt: 'Imagens (EXIF + OCR Local + Busca Reversa)',
     titleEn: 'Images (EXIF + Local OCR + Reverse Search)',
     statusPt: '100% Local no Navegador',
