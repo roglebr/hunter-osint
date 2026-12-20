@@ -23,6 +23,7 @@ import { investigatePix } from '@/lib/osint/pixLookup';
 import { investigateProcessoCNJ } from '@/lib/osint/processoLookup';
 import { investigateUsername } from '@/lib/osint/usernameLookup';
 import { investigateTexto } from '@/lib/osint/iocParser';
+import { investigateChassi } from '@/lib/osint/chassiLookup';
 import { ConfidenceLevel, InvestigateRequest, InvestigateResponse } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
@@ -103,6 +104,9 @@ export async function POST(req: NextRequest) {
         break;
       case 'pix':
         result = await investigatePix(value, apiKeys);
+        break;
+      case 'chassi':
+        result = await investigateChassi(value, apiKeys);
         break;
       case 'texto':
         result = await investigateTexto(value);
