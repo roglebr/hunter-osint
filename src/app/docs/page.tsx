@@ -87,6 +87,26 @@ const GUIDES = [
       'With SerpApi or Google Custom Search (100/day free) in Settings, web results become board nodes for CPF, phone, name, company and email (no scraping). Name gains Transparency/Escavador/company pivots and Querido Diário; there is no free public reverse-QSA API, so that step stays an honest pivot. The board exports a printable/PDF report with nodes, sources, confidence and date.',
   },
   {
+    titlePt: 'Placa Veicular & Chave Pix (formato + pivôs oficiais)',
+    titleEn: 'License Plate & Pix Key (format + official pivots)',
+    statusPt: 'Fase 1 — Sem chave',
+    statusEn: 'Phase 1 — No key',
+    descPt:
+      'Placa: valida formato antigo/Mercosul, converte entre formatos, estima a UF pela faixa de letras CONTRAN (provável) e gera pivôs Sinesp/Senatran/Detran/recall, menções no Querido Diário e busca web. Proprietário nunca é consultado (LGPD). Chave Pix: classifica CPF/CNPJ/e-mail/telefone/aleatória, valida dígitos e cria nó ligável do identificador para expandir; não consulta o DICT nem identifica titular — nunca faça pagamento de teste.',
+    descEn:
+      'Plate: validates old/Mercosul formats, converts between them, estimates state from CONTRAN letter ranges (probable) and provides Sinesp/Senatran/Detran/recall pivots, Querido Diário mentions and web search. Owner is never queried (LGPD). Pix key: classifies CPF/CNPJ/email/phone/random, validates check digits and creates a linkable node; it never queries DICT or identifies the holder — never make a test payment.',
+  },
+  {
+    titlePt: 'Quadro: expansão em cadeia, conexões, linha do tempo e JSON',
+    titleEn: 'Board: chain expansion, connections, timeline and JSON',
+    statusPt: 'Fase 1 — Sem chave',
+    statusEn: 'Phase 1 — No key',
+    descPt:
+      'Botão Expandir em cadeia expande nós não investigados até profundidade 2 (limite de 12 expansões, com cancelar). Nós com muitas conexões ganham selo ×N. O relatório PDF inclui linha do tempo dos nós com data detectável. Exportar/Importar JSON restaura nós e arestas da investigação. CNPJ soma contratos PNCP, sócios com documento mascarado e sanções CEIS+CNEP; processo traz andamentos DataJud; IP traz AbuseIPDB (chave grátis) e mapa OpenStreetMap; domínio traz screenshot do urlscan.',
+    descEn:
+      'Chain expansion expands uninvestigated nodes up to depth 2 (12-expansion cap, cancellable). Highly connected nodes get a ×N badge. The PDF report includes a timeline of dated nodes. JSON export/import restores nodes and edges. CNPJ adds PNCP contracts, partners with masked documents and CEIS+CNEP sanctions; lawsuits include DataJud movements; IP includes AbuseIPDB (free key) and an OpenStreetMap link; domains include the urlscan screenshot.',
+  },
+  {
     titlePt: 'Imagens (EXIF + OCR Local + Busca Reversa)',
     titleEn: 'Images (EXIF + Local OCR + Reverse Search)',
     statusPt: '100% Local no Navegador',
