@@ -127,6 +127,16 @@ const GUIDES = [
     descEn:
       'Extracts EXIF/GPS metadata (exifr), computes SHA-256, runs local OCR with Tesseract.js, and provides Google Lens, Yandex, and Bing reverse search links.',
   },
+  {
+    titlePt: 'Domínios Parecidos, CISA KEV & Texto/IOC (inspirado no maltego-ltc)',
+    titleEn: 'Lookalike Domains, CISA KEV & Text/IOC (inspired by maltego-ltc)',
+    statusPt: 'Sem chave',
+    statusEn: 'No key',
+    descPt:
+      'Ao expandir um domínio: DNSTwist gera até 300 permutações (omissão, troca, tecla vizinha, hífen, TLD, prefixos de golpe) e verifica via DNS quais estão registradas — alerta de possível golpe, nunca prova; punycode é decodificado com alerta de homógrafo. Tecnologias detectadas no HTML (WordPress, Joomla, Drupal, Magento etc.) são cruzadas com o catálogo público CISA KEV de vulnerabilidades exploradas (CVE, data e prazo; sem versão confirmada). O tipo Texto/IOC extrai de texto colado CPF/CNPJ/CNJ validados, telefone, e-mail, placa, domínio, URL, IP, CEP, chave Pix e @username como nós expansíveis. Inspirado nos módulos dnstwist, cisa e IOCparser do maltego-ltc (MaltegoTech, licença MIT), reimplementado em TypeScript.',
+    descEn:
+      'Expanding a domain runs DNSTwist (up to 300 permutations checked via DNS; a registered lookalike is an alert, not proof of fraud; punycode is decoded with a homograph warning) and matches detected technologies (WordPress, Joomla, Drupal, Magento…) against the public CISA KEV exploited-vulnerabilities catalog (CVE, dates, due date; version unconfirmed). The Text/IOC type extracts validated CPF/CNPJ/CNJ, phone, email, plate, domain, URL, IP, ZIP, Pix key and @username from pasted text as expandable nodes. Inspired by the dnstwist, cisa and IOCparser modules of maltego-ltc (MaltegoTech, MIT license), reimplemented in TypeScript.',
+  },
 ];
 
 export default function DocsPage() {
