@@ -4,7 +4,6 @@ export type EntityType =
   | 'cnpj'
   | 'cep'
   | 'processo'
-  | 'crypto'
   | 'name'
   | 'domain'
   | 'phone'
@@ -15,7 +14,8 @@ export type EntityType =
   | 'metadata'
   | 'breach'
   | 'placa'
-  | 'pix';
+  | 'pix'
+  | 'texto';
 
 export type ConfidenceLevel = 'confirmado' | 'provável' | 'possível';
 
