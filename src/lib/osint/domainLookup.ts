@@ -1,4 +1,5 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
+import { runPhotonCrawl } from './photonCrawler';
 import { checkAbuseChUrlhaus } from './threatIntel';
 import { fetchJson, fetchWithRetry, formatCNPJ, formatCPF, normalizeDomain, onlyDigits } from './utils';
 
@@ -568,6 +569,44 @@ export async function investigateDomain(
             source: 'HTML Metadata',
           });
         }
+      }
+
+      // Photon-style fast OSINT crawl (internal routes, JS, docs, external domains)
+      try {
+        const photon = await runPhotonCrawl(domain, html);
+        sourceSummary.push('Photon Crawler');
+        if (photon.result.internalPaths.length > 0) {
+          updatedDetails.photonRotasInternas = photon.result.internalPaths.slice(0, 8).join(', ');
+        }
+        if (photon.result.jsFiles.length > 0) {
+          updatedDetails.photonScriptsJs = `${photon.result.jsFiles.length} arquivo(s) .js`;
+        }
+        if (photon.result.externalDomains.length > 0) {
+          updatedDetails.photonDominiosExternos = photon.result.externalDomains.slice(0, 6).join(', ');
+        }
+        discoveries.push(...photon.discoveries);
+        for (const em of photon.result.extraEmails.slice(0, 2)) {
+          discoveries.push({
+            type: 'email',
+            label: em,
+            value: em,
+            relation: 'E-mail em página interna (Photon)',
+            source: 'Photon Crawler',
+            confidence: 'confirmado',
+          });
+        }
+        for (const cnpj of photon.result.extraCnpjs.slice(0, 1)) {
+          discoveries.push({
+            type: 'cnpj',
+            label: cnpj,
+            value: cnpj,
+            relation: 'CNPJ em página interna (Photon)',
+            source: 'Photon Crawler',
+            confidence: 'confirmado',
+          });
+        }
+      } catch {
+        // Non-fatal
       }
     } else {
       warnings.push('Site não respondeu em HTTPS nem HTTP para extração de HTML.');
