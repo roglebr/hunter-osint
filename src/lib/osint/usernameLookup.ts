@@ -268,7 +268,7 @@ export async function investigateUsername(
     (async () => {
       const r = await fetchJson<{
         name?: string; html_url: string; avatar_url?: string; bio?: string;
-        blog?: string; company?: string; location?: string;
+        blog?: string; company?: string; location?: string; email?: string;
         public_repos?: number; followers?: number;
       }>(`https://api.github.com/users/${enc(username)}`, {}, { timeoutMs: 4000, retries: 2 });
       if (!r.ok) {
@@ -295,7 +295,83 @@ export async function investigateUsername(
           relation: 'Site no perfil GitHub', source: 'GitHub API', sourceUrl: gh.html_url, confidence: 'confirmado',
         });
       }
+      if (gh.email?.trim() && gh.email.includes('@')) {
+        const em = gh.email.trim().toLowerCase();
+        if (!seenBioEntities.has(`email:${em}`)) {
+          seenBioEntities.add(`email:${em}`);
+          discoveries.push({
+            type: 'email', label: em, value: em, relation: 'E-mail público no GitHub',
+            source: 'GitHub API', sourceUrl: gh.html_url, confidence: 'confirmado',
+          });
+        }
+      }
       extractBioEntities(gh.bio, 'GitHub', gh.html_url);
+    })(),
+    // GitHub Public Commits (PushEvent author email)
+    (async () => {
+      const ev = await fetchJson<Array<{
+        type?: string;
+        payload?: { commits?: Array<{ author?: { email?: string; name?: string } }> };
+      }>>(`https://api.github.com/users/${enc(username)}/events/public?per_page=15`, {}, { timeoutMs: 4000, retries: 1 });
+      if (!ev.ok || !Array.isArray(ev.data)) return;
+      for (const item of ev.data) {
+        if (item.type !== 'PushEvent') continue;
+        for (const c of item.payload?.commits ?? []) {
+          const rawEm = c.author?.email?.trim().toLowerCase();
+          if (
+            rawEm &&
+            rawEm.includes('@') &&
+            !rawEm.endsWith('users.noreply.github.com') &&
+            !seenBioEntities.has(`email:${rawEm}`)
+          ) {
+            seenBioEntities.add(`email:${rawEm}`);
+            sourceSummary.push('GitHub Commits');
+            discoveries.push({
+              type: 'email', label: rawEm, value: rawEm,
+              relation: 'E-mail em commit público (GitHub)',
+              subtitle: c.author?.name ? `Autor: ${c.author.name}` : undefined,
+              source: 'GitHub Public Events',
+              sourceUrl: `https://github.com/${enc(username)}`,
+              confidence: 'confirmado',
+            });
+            return;
+          }
+        }
+      }
+    })(),
+    // npm Registry Maintainer Email
+    (async () => {
+      const npmRes = await fetchJson<{
+        objects?: Array<{
+          package?: {
+            name?: string;
+            publisher?: { username?: string; email?: string };
+            maintainers?: Array<{ username?: string; email?: string }>;
+          };
+        }>;
+      }>(`https://registry.npmjs.org/-/v1/search?text=maintainer:${enc(username)}&size=3`, {}, { timeoutMs: 3500, retries: 1 });
+      if (!npmRes.ok || !npmRes.data?.objects) return;
+      for (const obj of npmRes.data.objects) {
+        const pub = obj.package?.publisher;
+        const m = obj.package?.maintainers?.find(
+          (x) => x.username?.toLowerCase() === username.toLowerCase()
+        );
+        const rawEm = (
+          pub?.username?.toLowerCase() === username.toLowerCase() ? pub.email : m?.email
+        )?.trim().toLowerCase();
+        if (rawEm && rawEm.includes('@') && !seenBioEntities.has(`email:${rawEm}`)) {
+          seenBioEntities.add(`email:${rawEm}`);
+          sourceSummary.push('npm Registry');
+          discoveries.push({
+            type: 'email', label: rawEm, value: rawEm,
+            relation: `Maintainer npm (${obj.package?.name || 'pacote'})`,
+            source: 'npm Registry',
+            sourceUrl: `https://www.npmjs.com/~${enc(username)}`,
+            confidence: 'confirmado',
+          });
+          break;
+        }
+      }
     })(),
     (async () => {
       const r = await fetchJson<Array<{ username?: string; name?: string; avatar_url?: string; web_url?: string; bio?: string }>>(
