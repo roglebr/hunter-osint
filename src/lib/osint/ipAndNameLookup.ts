@@ -245,6 +245,29 @@ export async function investigateIP(
 
   await sideTasks;
 
+  // BGP Prefix via RIPEstat (free, no key)
+  try {
+    const ripeRes = await fetchWithTimeout(
+      `https://stat.ripe.net/data/network-info/data.json?resource=${encodeURIComponent(ip)}`,
+      {},
+      3500
+    );
+    if (ripeRes.ok) {
+      const ripe = (await ripeRes.json()) as {
+        data?: { prefix?: string; asns?: string[] };
+      };
+      if (ripe.data?.prefix) {
+        sourceSummary.push('RIPEstat BGP');
+        updatedDetails.bgpPrefix = ripe.data.prefix;
+        if (ripe.data.asns?.length) {
+          updatedDetails.bgpAsns = ripe.data.asns.map((a) => `AS${a}`).join(', ');
+        }
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
   return { discoveries, sourceSummary, updatedDetails, warnings };
 }
 

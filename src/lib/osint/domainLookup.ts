@@ -410,7 +410,7 @@ export async function investigateDomain(
 
   tasks.push(
     (async () => {
-  // 3. HTML Metadata & Exposed Contacts Scrape
+  // 3. HTML Metadata, Tech Fingerprint, Trackers & Exposed Contacts
   try {
     let pageRes: Response | null = null;
     try {
@@ -448,6 +448,35 @@ export async function investigateDomain(
       if (description) updatedDetails.descricaoPagina = description;
       const siteName = metaContent('property', 'og:site_name');
       if (siteName) updatedDetails.nomeSite = siteName;
+
+      // Tech Fingerprint (Headers + HTML)
+      const techs = new Set<string>();
+      const serverHdr = pageRes.headers.get('server');
+      const poweredBy = pageRes.headers.get('x-powered-by');
+      if (serverHdr) techs.add(serverHdr);
+      if (poweredBy) techs.add(poweredBy);
+      if (pageRes.headers.get('cf-ray')) techs.add('Cloudflare');
+      if (/wp-content|wp-includes/i.test(html)) techs.add('WordPress');
+      if (/_next\/static/i.test(html)) techs.add('Next.js');
+      if (/cdn\.shopify\.com/i.test(html)) techs.add('Shopify');
+      if (/googletagmanager\.com/i.test(html)) techs.add('Google Tag Manager');
+      if (techs.size > 0) {
+        updatedDetails.tecnologias = Array.from(techs).slice(0, 6).join(', ');
+      }
+
+      // Tracking IDs (GA4, UA, GTM) for cross-site correlation
+      const trackerMatches = html.match(/\b(?:G-[A-Z0-9]{8,12}|UA-\d{4,10}-\d{1,4}|GTM-[A-Z0-9]{6,10})\b/g) ?? [];
+      for (const tid of Array.from(new Set(trackerMatches)).slice(0, 2)) {
+        discoveries.push({
+          type: 'metadata',
+          label: `Tracker: ${tid}`,
+          value: tid,
+          normalizedValue: tid.toUpperCase(),
+          relation: 'ID de Rastreamento (Correlação)',
+          source: 'HTML Tracker',
+          confidence: 'confirmado',
+        });
+      }
 
       const emailMatches = html.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) ?? [];
       const uniqueEmails = Array.from(new Set(emailMatches.map((e) => e.toLowerCase())))
@@ -549,6 +578,47 @@ export async function investigateDomain(
   );
 
   await Promise.allSettled(tasks);
+
+  // 4. robots.txt & /.well-known/security.txt
+  await Promise.allSettled([
+    (async () => {
+      const robRes = await fetchWithTimeout(`https://${domain}/robots.txt`, {}, 2500);
+      if (robRes.ok) {
+        const text = (await robRes.text()).slice(0, 8000);
+        if (/user-agent:/i.test(text)) {
+          const sitemaps = text.match(/Sitemap:\s*(\S+)/gi) ?? [];
+          updatedDetails.robotsTxt = sitemaps.length
+            ? `Presente (${sitemaps.length} sitemap)`
+            : 'Presente';
+        }
+      }
+    })(),
+    (async () => {
+      const secRes = await fetchWithTimeout(
+        `https://${domain}/.well-known/security.txt`,
+        {},
+        2500
+      );
+      if (secRes.ok) {
+        const text = (await secRes.text()).slice(0, 4000);
+        const contact = text.match(/Contact:\s*(\S+)/i)?.[1];
+        if (contact) {
+          updatedDetails.securityTxt = contact;
+          if (contact.includes('@') && !contact.startsWith('http')) {
+            const email = contact.replace(/^mailto:/i, '').trim();
+            discoveries.push({
+              type: 'email',
+              label: email,
+              value: email,
+              relation: 'Contato security.txt',
+              source: 'security.txt',
+              confidence: 'confirmado',
+            });
+          }
+        }
+      }
+    })(),
+  ]);
 
   // Deduplicate by type+value
   const seen = new Set<string>();

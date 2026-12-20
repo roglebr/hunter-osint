@@ -20,6 +20,7 @@ import exifr from 'exifr';
 import { toPng } from 'html-to-image';
 import Tesseract from 'tesseract.js';
 import {
+  AlertTriangle,
   ArrowLeft,
   BookOpen,
   Download,
@@ -34,13 +35,16 @@ import {
   Printer,
   Search,
   Sparkles,
+  Table2,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import { EntityNode } from '@/components/EntityNode';
 import { loadUserApiKeys } from '@/lib/apiKeysStore';
 import { upsertBoard } from '@/lib/boardsStore';
 import { ENTITY_CONFIG, STARTER_TYPES } from '@/lib/entityConfig';
+import { computeCorrelations } from '@/lib/osint/correlations';
 import {
   EntityType,
   ExpansionHistoryEntry,
@@ -91,6 +95,10 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
   const [starterValue, setStarterValue] = useState('');
   const [showAddPanel, setShowAddPanel] = useState(initialBoard.nodes.length === 0);
   const [showHistoryPanel, setShowHistoryPanel] = useState(false);
+  const [showCorrelations, setShowCorrelations] = useState(false);
+  const [viewMode, setViewMode] = useState<'graph' | 'table'>('graph');
+  const [tableFilter, setTableFilter] = useState('');
+  const [autoScanning, setAutoScanning] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
     text: string;
@@ -773,6 +781,54 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     setSelectedNodeId(null);
   }
 
+  const correlations = useMemo(
+    () => computeCorrelations(nodes, edges),
+    [nodes, edges]
+  );
+
+  const handleAutoScan = useCallback(async () => {
+    const startNode = nodes.find((n) => n.id === selectedNodeId) ?? nodes[0];
+    if (!startNode || autoScanning) return;
+
+    setAutoScanning(true);
+    setStatusBanner({
+      text: `Auto-Scan (SpiderFoot) iniciado em "${startNode.data.label}"...`,
+      tone: 'info',
+    });
+
+    const beforeIds = new Set(nodes.map((n) => n.id));
+    await handleInvestigateNode(startNode.id);
+
+    // Level 2 recursive expansion on newly discovered core OSINT nodes (capped at 4)
+    setTimeout(async () => {
+      try {
+        const autoTypes = new Set<EntityType>(['domain', 'cnpj', 'ip', 'email', 'cep']);
+        let targets: Node<InvestigationNodeData>[] = [];
+        setNodes((current) => {
+          targets = current
+            .filter(
+              (n) =>
+                !beforeIds.has(n.id) &&
+                !n.data.investigated &&
+                autoTypes.has(n.data.type)
+            )
+            .slice(0, 4);
+          return current;
+        });
+
+        for (const t of targets) {
+          await handleInvestigateNode(t.id);
+        }
+        setStatusBanner({
+          text: `Auto-Scan concluído (${1 + targets.length} nó(s) expandido(s) em 2 níveis).`,
+          tone: 'info',
+        });
+      } finally {
+        setAutoScanning(false);
+      }
+    }, 350);
+  }, [nodes, selectedNodeId, autoScanning, handleInvestigateNode, setNodes]);
+
   const selectedNode = nodes.find((n) => n.id === selectedNodeId);
 
   return (
@@ -845,6 +901,45 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
             onChange={handleImageUpload}
             className="hidden"
           />
+
+          <button
+            type="button"
+            disabled={autoScanning || nodes.length === 0}
+            onClick={handleAutoScan}
+            className="inline-flex items-center gap-1 rounded-full border border-purple-500/40 bg-purple-600/20 px-3 py-1.5 text-xs font-semibold text-purple-200 hover:bg-purple-600/30 disabled:opacity-50 transition"
+            title="Auto-Scan recursivo (2 níveis estilo SpiderFoot)"
+          >
+            <Zap className={`h-3.5 w-3.5 ${autoScanning ? 'animate-pulse' : ''}`} />
+            <span className="hidden md:inline">
+              {autoScanning ? 'Escaneando...' : 'Auto-Scan'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setViewMode((m) => (m === 'graph' ? 'table' : 'graph'))}
+            className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+            title="Alternar entre Grafo e Tabela de Entidades"
+          >
+            <Table2 className="h-3.5 w-3.5 text-blue-400" />
+            <span className="hidden lg:inline">
+              {viewMode === 'graph' ? 'Tabela' : 'Grafo'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowCorrelations((v) => !v)}
+            className="relative inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+            title="Correlações & Alertas de Risco"
+          >
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+            {correlations.length > 0 && (
+              <span className="rounded-full bg-amber-500/20 px-1.5 text-[10px] font-mono text-amber-300">
+                {correlations.length}
+              </span>
+            )}
+          </button>
 
           <button
             type="button"
@@ -947,23 +1042,100 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
         </div>
       </header>
 
-      {/* Main Canvas Area */}
-      <div ref={canvasRef} className="relative flex-1 bg-grid-osint">
-        <ReactFlow
-          nodes={nodesWithCallbacks}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onConnect={onConnect}
-          onNodeClick={(_, node) => setSelectedNodeId(node.id)}
-          onPaneClick={() => setSelectedNodeId(null)}
-          fitView
-        >
-          <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#27272a" />
-          <Controls />
-          <MiniMap nodeStrokeWidth={3} zoomable pannable />
-        </ReactFlow>
+      {/* Main Canvas / Table Area */}
+      <div ref={canvasRef} className="relative flex-1 bg-grid-osint overflow-hidden">
+        {viewMode === 'graph' ? (
+          <ReactFlow
+            nodes={nodesWithCallbacks}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onNodeClick={(_, node) => setSelectedNodeId(node.id)}
+            onPaneClick={() => setSelectedNodeId(null)}
+            fitView
+          >
+            <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#27272a" />
+            <Controls />
+            <MiniMap nodeStrokeWidth={3} zoomable pannable />
+          </ReactFlow>
+        ) : (
+          <div className="h-full overflow-auto p-6">
+            <div className="mx-auto max-w-6xl space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-display text-lg text-white">
+                  TABELA DE ENTIDADES ({nodes.length})
+                </h2>
+                <input
+                  type="text"
+                  value={tableFilter}
+                  onChange={(e) => setTableFilter(e.target.value)}
+                  placeholder="Filtrar por tipo, valor ou fonte..."
+                  className="w-72 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="overflow-x-auto rounded-2xl border border-zinc-800 bg-zinc-900/60">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-zinc-800 text-[11px] uppercase text-zinc-400">
+                    <tr>
+                      <th className="px-4 py-3">Tipo</th>
+                      <th className="px-4 py-3">Entidade</th>
+                      <th className="px-4 py-3">Valor Normalizado</th>
+                      <th className="px-4 py-3">Fonte</th>
+                      <th className="px-4 py-3">Confiança</th>
+                      <th className="px-4 py-3 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-800/70">
+                    {nodes
+                      .filter((n) => {
+                        const q = tableFilter.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          n.data.type.toLowerCase().includes(q) ||
+                          n.data.label.toLowerCase().includes(q) ||
+                          (n.data.source || '').toLowerCase().includes(q)
+                        );
+                      })
+                      .map((n) => (
+                        <tr key={n.id} className="hover:bg-zinc-900/80">
+                          <td className="px-4 py-2.5 font-mono text-zinc-300">
+                            {ENTITY_CONFIG[n.data.type]?.label || n.data.type}
+                          </td>
+                          <td className="px-4 py-2.5 text-white font-medium max-w-xs truncate">
+                            {n.data.label}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-zinc-400 max-w-xs truncate">
+                            {n.data.normalizedValue || n.data.value}
+                          </td>
+                          <td className="px-4 py-2.5 text-zinc-400">
+                            {n.data.source || '--'}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono uppercase text-zinc-300">
+                            {n.data.confidence || '--'}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedNodeId(n.id);
+                                handleInvestigateNode(n.id);
+                              }}
+                              className="rounded-lg bg-blue-600/20 border border-blue-500/30 px-2.5 py-1 text-[11px] text-blue-300 hover:bg-blue-600/30"
+                            >
+                              Investigar
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
 
         {chainProgress && (
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 rounded-full border border-violet-500/40 bg-zinc-900/95 px-4 py-2 text-xs text-violet-200 shadow-xl">
@@ -1047,6 +1219,59 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
               </button>
             </form>
           </div>
+        )}
+
+        {showCorrelations && (
+          <aside className="absolute bottom-4 right-4 z-20 w-80 max-h-72 overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-900/95 p-4 shadow-2xl backdrop-blur">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+              <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+                Correlações & Alertas ({correlations.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCorrelations(false)}
+                className="text-zinc-500 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-2 space-y-2">
+              {correlations.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  Nenhuma correlação ou alerta de risco detectado ainda.
+                </p>
+              ) : (
+                correlations.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedNodeId(c.nodeId);
+                      setViewMode('graph');
+                    }}
+                    className="w-full text-left rounded-xl border border-zinc-800 bg-zinc-950/70 p-2.5 text-[11px] hover:border-amber-500/40 transition"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-white truncate">{c.title}</span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[9px] font-mono uppercase ${
+                          c.severity === 'alta'
+                            ? 'bg-red-500/20 text-red-300'
+                            : c.severity === 'media'
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'bg-blue-500/20 text-blue-300'
+                        }`}
+                      >
+                        {c.severity}
+                      </span>
+                    </div>
+                    <p className="text-zinc-400 mt-1">{c.description}</p>
+                  </button>
+                ))
+              )}
+            </div>
+          </aside>
         )}
 
         {showHistoryPanel && (
