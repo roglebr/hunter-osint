@@ -1,13 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import exifr from 'exifr';
+import Tesseract from 'tesseract.js';
 import {
   Activity,
   ArrowRight,
   CheckCircle2,
   Cpu,
+  ExternalLink,
   Globe,
+  Image as ImageIcon,
   Info,
   Link2,
   Loader2,
@@ -17,6 +21,7 @@ import {
   Server,
   ShieldCheck,
   Terminal,
+  Upload,
   XCircle,
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
@@ -24,7 +29,91 @@ import { upsertBoard } from '@/lib/boardsStore';
 import { EntityType, InvestigateResponse, InvestigationBoard } from '@/lib/types';
 import { useAuth } from '@/lib/useAuth';
 
-type ToolTab = 'unshorten' | 'ip' | 'dns' | 'ua-headers' | 'email-headers' | 'mac' | 'myip';
+type ToolTab =
+  | 'unshorten'
+  | 'reverse-image'
+  | 'ip'
+  | 'dns'
+  | 'ua-headers'
+  | 'email-headers'
+  | 'mac'
+  | 'myip';
+
+interface ReverseImageApiResult {
+  imageUrl: string;
+  contentType: string | null;
+  sizeKB: number | null;
+  sha256: string | null;
+  md5: string | null;
+  exif: Record<string, string | number>;
+  engines: {
+    googleLens: string;
+    yandex: string;
+    bing: string;
+    tineye: string;
+  };
+  visualMatches: Array<{
+    title?: string;
+    link?: string;
+    source?: string;
+    thumbnail?: string;
+  }>;
+}
+
+interface LocalImageResult {
+  fileName: string;
+  previewUrl: string;
+  sizeKB: number;
+  sha256: string;
+  dHash: string;
+  exif: Record<string, string | number>;
+  ocrText: string;
+}
+
+async function computeDHash(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 9;
+        canvas.height = 8;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(url);
+          return resolve('');
+        }
+        ctx.drawImage(img, 0, 0, 9, 8);
+        const { data } = ctx.getImageData(0, 0, 9, 8);
+        let bits = '';
+        for (let y = 0; y < 8; y++) {
+          for (let x = 0; x < 8; x++) {
+            const idxL = (y * 9 + x) * 4;
+            const idxR = (y * 9 + x + 1) * 4;
+            const l = 0.299 * data[idxL] + 0.587 * data[idxL + 1] + 0.114 * data[idxL + 2];
+            const r = 0.299 * data[idxR] + 0.587 * data[idxR + 1] + 0.114 * data[idxR + 2];
+            bits += l > r ? '1' : '0';
+          }
+        }
+        let hex = '';
+        for (let i = 0; i < 64; i += 4) {
+          hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
+        }
+        URL.revokeObjectURL(url);
+        resolve(hex);
+      } catch {
+        URL.revokeObjectURL(url);
+        resolve('');
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve('');
+    };
+    img.src = url;
+  });
+}
 
 interface UnshortenResult {
   initialUrl: string;
@@ -106,6 +195,11 @@ export default function NetworkToolsPage() {
   const [macInput, setMacInput] = useState('');
   const [macRes, setMacRes] = useState<MacResult | null>(null);
 
+  const [imgUrlInput, setImgUrlInput] = useState('');
+  const [reverseUrlRes, setReverseUrlRes] = useState<ReverseImageApiResult | null>(null);
+  const [localImgRes, setLocalImgRes] = useState<LocalImageResult | null>(null);
+  const imgFileRef = useRef<HTMLInputElement>(null);
+
   const [myIp, setMyIp] = useState<MyIpInfo | null>(null);
 
   useEffect(() => {
@@ -181,6 +275,7 @@ export default function NetworkToolsPage() {
 
   const tabs: Array<{ id: ToolTab; label: string; icon: typeof Link2 }> = [
     { id: 'unshorten', label: 'Expansor de URL', icon: Link2 },
+    { id: 'reverse-image', label: 'Busca Reversa', icon: ImageIcon },
     { id: 'ip', label: 'IP & ASN', icon: Network },
     { id: 'dns', label: 'Consulta DNS', icon: Server },
     { id: 'ua-headers', label: 'Headers & UA', icon: Terminal },
@@ -324,6 +419,292 @@ export default function NetworkToolsPage() {
                 </div>
               </div>
             )}
+          </section>
+        )}
+
+        {/* TAB 2: Busca Reversa de Imagem */}
+        {tab === 'reverse-image' && (
+          <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 space-y-6">
+            <GuideBox
+              title="Busca Reversa Robusta"
+              text="Por URL: gera busca automática direta no Google Lens, Yandex, Bing e TinEye + extrai EXIF/GPS/SHA-256 (e resultados ao vivo se SerpApi estiver configurada). Por Arquivo Local: calcula SHA-256, dHash perceptual 64-bit, EXIF/GPS e OCR local sem enviar sua imagem."
+            />
+
+            {/* By URL */}
+            <div>
+              <h2 className="text-sm font-semibold text-white mb-2">
+                1. Buscar por URL Pública da Imagem
+              </h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setLoading(true);
+                  setError(null);
+                  setReverseUrlRes(null);
+                  try {
+                    const res = await fetch('/api/reverse-image', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ imageUrl: imgUrlInput }),
+                    });
+                    const data = await res.json();
+                    if (!res.ok) setError(data.error || 'Falha ao analisar URL.');
+                    else setReverseUrlRes(data);
+                  } catch {
+                    setError('Erro de conexão.');
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+                className="flex flex-col sm:flex-row gap-3"
+              >
+                <input
+                  type="text"
+                  value={imgUrlInput}
+                  onChange={(e) => setImgUrlInput(e.target.value)}
+                  placeholder="https://exemplo.com/foto.jpg"
+                  className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-sm font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setImgUrlInput('https://avatars.githubusercontent.com/u/1024025?v=4')
+                  }
+                  className="rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2.5 text-xs text-zinc-200"
+                >
+                  Exemplo
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-60"
+                >
+                  {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  Analisar & Buscar
+                </button>
+              </form>
+
+              {reverseUrlRes && (
+                <div className="mt-4 rounded-xl border border-zinc-800 bg-zinc-950/70 p-4 space-y-4">
+                  <div className="flex flex-wrap items-start gap-4">
+                    <img
+                      src={reverseUrlRes.imageUrl}
+                      alt="Preview"
+                      className="h-24 w-24 rounded-xl border border-zinc-700 object-cover"
+                    />
+                    <div className="flex-1 min-w-0 space-y-1 text-xs">
+                      <p className="font-mono text-zinc-400">
+                        Tipo: <span className="text-white">{reverseUrlRes.contentType || '--'}</span>{' '}
+                        • Tamanho: <span className="text-white">{reverseUrlRes.sizeKB ?? '--'} KB</span>
+                      </p>
+                      {reverseUrlRes.sha256 && (
+                        <p className="font-mono text-[11px] text-zinc-400 break-all">
+                          SHA-256: <span className="text-zinc-200">{reverseUrlRes.sha256}</span>
+                        </p>
+                      )}
+                      {reverseUrlRes.md5 && (
+                        <p className="font-mono text-[11px] text-zinc-400">
+                          MD5: <span className="text-zinc-200">{reverseUrlRes.md5}</span>
+                        </p>
+                      )}
+                      {Object.keys(reverseUrlRes.exif).length > 0 && (
+                        <p className="font-mono text-[11px] text-emerald-300">
+                          EXIF: {JSON.stringify(reverseUrlRes.exif)}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { name: 'Google Lens (Auto)', href: reverseUrlRes.engines.googleLens },
+                      { name: 'Yandex Images (Auto)', href: reverseUrlRes.engines.yandex },
+                      { name: 'Bing Visual (Auto)', href: reverseUrlRes.engines.bing },
+                      { name: 'TinEye (Auto)', href: reverseUrlRes.engines.tineye },
+                    ].map((eng) => (
+                      <a
+                        key={eng.name}
+                        href={eng.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/40 bg-blue-600/20 px-3.5 py-1.5 text-xs font-semibold text-blue-200 hover:bg-blue-600/30"
+                      >
+                        {eng.name} <ExternalLink className="h-3 w-3" />
+                      </a>
+                    ))}
+                  </div>
+
+                  {reverseUrlRes.visualMatches.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-zinc-800">
+                      <p className="text-xs font-semibold text-emerald-400">
+                        Correspondências Visuais (Google Lens / SerpApi):
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {reverseUrlRes.visualMatches.map((m, idx) => (
+                          <a
+                            key={idx}
+                            href={m.link}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-xl border border-zinc-800 bg-zinc-900 p-2.5 text-xs hover:border-blue-500/40 block"
+                          >
+                            <p className="font-semibold text-white truncate">{m.title || m.source}</p>
+                            <p className="text-[11px] text-zinc-400 truncate">{m.link}</p>
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* By Local File */}
+            <div className="border-t border-zinc-800 pt-5">
+              <h2 className="text-sm font-semibold text-white mb-2">
+                2. Analisar Arquivo Local (EXIF + dHash Perceptual + OCR)
+              </h2>
+              <input
+                ref={imgFileRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setLoading(true);
+                  setError(null);
+                  try {
+                    const buf = await file.arrayBuffer();
+                    const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+                    const sha256 = Array.from(new Uint8Array(hashBuf))
+                      .map((b) => b.toString(16).padStart(2, '0'))
+                      .join('');
+                    const dHash = await computeDHash(file);
+                    const exifData = await exifr.parse(file, { gps: true }).catch(() => null);
+                    const exif: Record<string, string | number> = {};
+                    if (exifData) {
+                      if (exifData.Make) exif.fabricante = String(exifData.Make);
+                      if (exifData.Model) exif.modelo = String(exifData.Model);
+                      if (typeof exifData.latitude === 'number' && typeof exifData.longitude === 'number') {
+                        exif.gps = `${exifData.latitude.toFixed(6)}, ${exifData.longitude.toFixed(6)}`;
+                      }
+                    }
+                    let ocrText = '';
+                    try {
+                      const ocr = await Tesseract.recognize(file, 'por+eng');
+                      ocrText = ocr.data?.text?.trim().slice(0, 300) || '';
+                    } catch {
+                      // optional
+                    }
+                    setLocalImgRes({
+                      fileName: file.name,
+                      previewUrl: URL.createObjectURL(file),
+                      sizeKB: Math.round(file.size / 1024),
+                      sha256,
+                      dHash,
+                      exif,
+                      ocrText,
+                    });
+                  } catch {
+                    setError('Falha ao processar imagem local.');
+                  } finally {
+                    setLoading(false);
+                    e.target.value = '';
+                  }
+                }}
+              />
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => imgFileRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-xs font-semibold text-zinc-200 hover:border-blue-500/50"
+              >
+                <Upload className="h-4 w-4 text-emerald-400" />
+                Selecionar Imagem do Computador
+              </button>
+
+              {localImgRes && (
+                <div className="mt-4 rounded-xl border border-zinc-800 bg-zinc-950/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-start gap-4">
+                    <img
+                      src={localImgRes.previewUrl}
+                      alt={localImgRes.fileName}
+                      className="h-24 w-24 rounded-xl border border-zinc-700 object-cover"
+                    />
+                    <div className="flex-1 min-w-0 space-y-1 text-xs">
+                      <p className="font-semibold text-white">
+                        {localImgRes.fileName} ({localImgRes.sizeKB} KB)
+                      </p>
+                      <p className="font-mono text-[11px] text-zinc-400 break-all">
+                        SHA-256: <span className="text-zinc-200">{localImgRes.sha256}</span>
+                      </p>
+                      {localImgRes.dHash && (
+                        <p className="font-mono text-[11px] text-zinc-400">
+                          dHash (64-bit Perceptual):{' '}
+                          <span className="text-cyan-300">{localImgRes.dHash}</span>
+                        </p>
+                      )}
+                      {localImgRes.exif.gps && (
+                        <a
+                          href={`https://www.google.com/maps?q=${localImgRes.exif.gps}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-emerald-400 hover:underline font-mono text-[11px]"
+                        >
+                          GPS EXIF: {localImgRes.exif.gps} (Abrir Maps) <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  {localImgRes.ocrText && (
+                    <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-3 text-xs">
+                      <p className="text-[11px] font-semibold text-zinc-400 mb-1">
+                        Texto extraído por OCR:
+                      </p>
+                      <p className="font-mono text-zinc-200 whitespace-pre-wrap">
+                        {localImgRes.ocrText}
+                      </p>
+                      <a
+                        href={`https://www.google.com/search?q=${encodeURIComponent(`"${localImgRes.ocrText.slice(0, 80)}"`)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-2 inline-flex items-center gap-1 text-blue-400 hover:underline"
+                      >
+                        Buscar texto OCR no Google <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { name: 'Abrir Google Lens', href: 'https://lens.google.com/' },
+                      { name: 'Abrir Yandex Images', href: 'https://yandex.com/images/' },
+                      { name: 'Abrir Bing Visual', href: 'https://www.bing.com/visualsearch' },
+                      { name: 'Abrir TinEye', href: 'https://tineye.com/' },
+                    ].map((eng) => (
+                      <a
+                        key={eng.name}
+                        href={eng.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full border border-zinc-700 bg-zinc-800 px-3 py-1 text-xs text-zinc-200 hover:text-white"
+                      >
+                        {eng.name} <ExternalLink className="h-3 w-3" />
+                      </a>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => openInBoard('metadata', `Imagem: ${localImgRes.fileName}`)}
+                      className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-3.5 py-1 text-xs font-semibold text-white hover:bg-blue-500"
+                    >
+                      Enviar para o Grafo <ArrowRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </section>
         )}
 
