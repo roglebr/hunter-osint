@@ -1,25 +1,30 @@
 'use client';
 
-import { AdSlot } from '@/components/AdSense';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Activity,
   ArrowRight,
+  CheckCircle2,
   Cpu,
   Globe,
+  Info,
   Link2,
   Loader2,
+  Mail,
   Network,
+  Router,
+  Server,
   ShieldCheck,
   Terminal,
+  XCircle,
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { upsertBoard } from '@/lib/boardsStore';
 import { EntityType, InvestigateResponse, InvestigationBoard } from '@/lib/types';
 import { useAuth } from '@/lib/useAuth';
 
-type ToolTab = 'unshorten' | 'ip' | 'ua-headers' | 'myip';
+type ToolTab = 'unshorten' | 'ip' | 'dns' | 'ua-headers' | 'email-headers' | 'mac' | 'myip';
 
 interface UnshortenResult {
   initialUrl: string;
@@ -30,8 +35,33 @@ interface UnshortenResult {
 
 interface HeadersResult {
   url: string;
+  domain: string;
   status: number;
   headers: Record<string, string>;
+  securityChecks: Array<{ header: string; label: string; present: boolean }>;
+}
+
+interface DnsResult {
+  domain: string;
+  records: Record<string, string[]>;
+}
+
+interface EmailHeaderAnalysis {
+  from: string | null;
+  returnPath: string | null;
+  replyTo: string | null;
+  subject: string | null;
+  spf: string | null;
+  dkim: string | null;
+  dmarc: string | null;
+  receivedHops: string[];
+  publicIps: string[];
+}
+
+interface MacResult {
+  mac: string;
+  prefix: string;
+  vendor: string;
 }
 
 interface UaParsed {
@@ -56,21 +86,26 @@ export default function NetworkToolsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // URL Unshortener
   const [urlInput, setUrlInput] = useState('');
   const [unshortenRes, setUnshortenRes] = useState<UnshortenResult | null>(null);
 
-  // IP & ASN Lookup
   const [ipInput, setIpInput] = useState('');
   const [ipRes, setIpRes] = useState<InvestigateResponse | null>(null);
 
-  // UA & Headers
+  const [dnsInput, setDnsInput] = useState('');
+  const [dnsRes, setDnsRes] = useState<DnsResult | null>(null);
+
   const [uaInput, setUaInput] = useState('');
   const [uaRes, setUaRes] = useState<UaParsed | null>(null);
   const [headerUrlInput, setHeaderUrlInput] = useState('');
   const [headersRes, setHeadersRes] = useState<HeadersResult | null>(null);
 
-  // My IP
+  const [emailHeaderInput, setEmailHeaderInput] = useState('');
+  const [emailHeaderRes, setEmailHeaderRes] = useState<EmailHeaderAnalysis | null>(null);
+
+  const [macInput, setMacInput] = useState('');
+  const [macRes, setMacRes] = useState<MacResult | null>(null);
+
   const [myIp, setMyIp] = useState<MyIpInfo | null>(null);
 
   useEffect(() => {
@@ -102,6 +137,8 @@ export default function NetworkToolsPage() {
             type,
             subtitle: 'Clique em Investigar para expandir',
             source: 'Ferramentas de Rede',
+            confidence: 'confirmado',
+            fetchedAt: new Date().toISOString(),
           },
         },
       ],
@@ -119,76 +156,24 @@ export default function NetworkToolsPage() {
     );
   }
 
-  async function handleUnshorten(e: React.FormEvent) {
-    e.preventDefault();
+  async function postTool<T>(action: string, value: string): Promise<T | null> {
     setLoading(true);
     setError(null);
-    setUnshortenRes(null);
     try {
       const res = await fetch('/api/network-tools', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'unshorten', value: urlInput }),
+        body: JSON.stringify({ action, value }),
       });
       const data = await res.json();
-      if (!res.ok) setError(data.error || 'Falha ao expandir URL.');
-      else setUnshortenRes(data);
+      if (!res.ok) {
+        setError(data.error || 'Falha ao executar consulta.');
+        return null;
+      }
+      return data as T;
     } catch {
-      setError('Erro de conexão ao verificar URL.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleIpLookup(e: React.FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-    setIpRes(null);
-    try {
-      const res = await fetch('/api/investigate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'ip', value: ipInput }),
-      });
-      const data = await res.json();
-      if (!res.ok) setError(data.error || 'Falha ao consultar IP.');
-      else setIpRes(data);
-    } catch {
-      setError('Erro ao consultar IP.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleUaParse(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    const res = await fetch('/api/network-tools', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'user-agent', value: uaInput }),
-    });
-    const data = await res.json();
-    if (res.ok) setUaRes(data.parsed);
-  }
-
-  async function handleHeadersCheck(e: React.FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-    setHeadersRes(null);
-    try {
-      const res = await fetch('/api/network-tools', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'headers', value: headerUrlInput }),
-      });
-      const data = await res.json();
-      if (!res.ok) setError(data.error || 'Falha ao inspecionar cabeçalhos.');
-      else setHeadersRes(data);
-    } catch {
-      setError('Erro ao inspecionar URL.');
+      setError('Erro de conexão com o servidor.');
+      return null;
     } finally {
       setLoading(false);
     }
@@ -196,10 +181,22 @@ export default function NetworkToolsPage() {
 
   const tabs: Array<{ id: ToolTab; label: string; icon: typeof Link2 }> = [
     { id: 'unshorten', label: 'Expansor de URL', icon: Link2 },
-    { id: 'ip', label: 'Analisador IP & ASN', icon: Network },
-    { id: 'ua-headers', label: 'User-Agent & Headers', icon: Terminal },
+    { id: 'ip', label: 'IP & ASN', icon: Network },
+    { id: 'dns', label: 'Consulta DNS', icon: Server },
+    { id: 'ua-headers', label: 'Headers & UA', icon: Terminal },
+    { id: 'email-headers', label: 'Cabeçalhos E-mail', icon: Mail },
+    { id: 'mac', label: 'Fabricante MAC', icon: Router },
     { id: 'myip', label: 'Meu IP', icon: Activity },
   ];
+
+  const GuideBox = ({ title, text }: { title: string; text: string }) => (
+    <div className="mb-4 rounded-xl border border-blue-500/20 bg-blue-500/5 p-3.5 flex gap-2.5 text-xs text-zinc-300">
+      <Info className="h-4 w-4 text-blue-400 shrink-0 mt-0.5" />
+      <div>
+        <strong className="text-blue-300">{title}:</strong> {text}
+      </div>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
@@ -215,7 +212,7 @@ export default function NetworkToolsPage() {
             FERRAMENTAS DE REDE
           </h1>
           <p className="text-sm text-zinc-400">
-            Inspecione links encurtados antes de clicar, analise IPs/ASN, decodifique User-Agents e cabeçalhos HTTP.
+            Caixa de ferramentas rápidas para inspecionar links suspeitos, DNS, headers de segurança, cabeçalhos de e-mail, IPs e endereços MAC.
           </p>
         </div>
 
@@ -231,7 +228,7 @@ export default function NetworkToolsPage() {
                   setTab(t.id);
                   setError(null);
                 }}
-                className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
                   active
                     ? 'border-blue-500/50 bg-blue-600/20 text-blue-300'
                     : 'border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-white'
@@ -253,21 +250,33 @@ export default function NetworkToolsPage() {
         {/* TAB 1: URL Unshortener */}
         {tab === 'unshorten' && (
           <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6">
-            <h2 className="font-semibold text-white">
-              Verificador de URL / Expansor de Redirecionamentos (Anti-Phishing)
-            </h2>
-            <p className="mt-1 text-xs text-zinc-400">
-              O servidor segue os redirecionamentos (`301`/`302`) com segurança para revelar o destino final sem expor seu navegador.
-            </p>
-
-            <form onSubmit={handleUnshorten} className="mt-4 flex flex-col sm:flex-row gap-3">
+            <GuideBox
+              title="Para que serve"
+              text="Links encurtados (bit.ly, tinyurl) escondem o destino real. O servidor segue até 8 saltos (301/302) sem expor seu navegador. Observe se o domínio final diverge do esperado (sinal de phishing)."
+            />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setUnshortenRes(null);
+                const d = await postTool<UnshortenResult>('unshorten', urlInput);
+                if (d) setUnshortenRes(d);
+              }}
+              className="flex flex-col sm:flex-row gap-3"
+            >
               <input
                 type="text"
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="Ex: bit.ly/3xYz... ou https://exemplo.com"
+                placeholder="Ex: http://registro.br ou bit.ly/..."
                 className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-sm font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
               />
+              <button
+                type="button"
+                onClick={() => setUrlInput('http://registro.br')}
+                className="rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2.5 text-xs text-zinc-200 hover:bg-zinc-700"
+              >
+                Exemplo
+              </button>
               <button
                 type="submit"
                 disabled={loading}
@@ -299,9 +308,6 @@ export default function NetworkToolsPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-zinc-400">
-                    Cadeia de Redirecionamentos ({unshortenRes.hops.length} salto(s)):
-                  </p>
                   {unshortenRes.hops.map((h) => (
                     <div
                       key={h.step}
@@ -324,12 +330,33 @@ export default function NetworkToolsPage() {
         {/* TAB 2: IP & ASN */}
         {tab === 'ip' && (
           <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6">
-            <h2 className="font-semibold text-white">Analisador Completo de IP, ASN & Rede</h2>
-            <p className="mt-1 text-xs text-zinc-400">
-              Consulta país, região, cidade, fuso horário, coordenadas aproximadas, ISP e ASN.
-            </p>
-
-            <form onSubmit={handleIpLookup} className="mt-4 flex flex-col sm:flex-row gap-3">
+            <GuideBox
+              title="Como interpretar"
+              text="Mostra país, cidade aproximada, provedor (ISP), ASN, prefixo BGP (RIPEstat) e Reverse DNS (PTR). Útil para saber se um IP pertence a datacenter/VPN ou operadora residencial."
+            />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                setError(null);
+                setIpRes(null);
+                try {
+                  const res = await fetch('/api/investigate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ type: 'ip', value: ipInput }),
+                  });
+                  const data = await res.json();
+                  if (!res.ok) setError(data.error || 'Falha ao consultar IP.');
+                  else setIpRes(data);
+                } catch {
+                  setError('Erro ao consultar IP.');
+                } finally {
+                  setLoading(false);
+                }
+              }}
+              className="flex flex-col sm:flex-row gap-3"
+            >
               <input
                 type="text"
                 value={ipInput}
@@ -337,6 +364,13 @@ export default function NetworkToolsPage() {
                 placeholder="Ex: 200.160.2.3 ou 8.8.8.8"
                 className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-sm font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
               />
+              <button
+                type="button"
+                onClick={() => setIpInput('200.160.2.3')}
+                className="rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2.5 text-xs text-zinc-200 hover:bg-zinc-700"
+              >
+                Exemplo
+              </button>
               <button
                 type="submit"
                 disabled={loading}
@@ -355,15 +389,16 @@ export default function NetworkToolsPage() {
                     return (
                       <div
                         key={k}
-                        className="rounded-xl border border-zinc-800 bg-zinc-950/70 px-4 py-2.5 flex justify-between text-xs"
+                        className="rounded-xl border border-zinc-800 bg-zinc-950/70 px-4 py-2.5 flex justify-between gap-2 text-xs"
                       >
                         <span className="font-mono text-zinc-500">{k}</span>
-                        <span className="font-mono text-white">{String(v)}</span>
+                        <span className="font-mono text-white text-right break-all">
+                          {String(v)}
+                        </span>
                       </div>
                     );
                   })}
                 </div>
-
                 <button
                   type="button"
                   onClick={() => openInBoard('ip', ipRes.query.value)}
@@ -376,15 +411,170 @@ export default function NetworkToolsPage() {
           </section>
         )}
 
-        {/* TAB 3: User-Agent & HTTP Headers */}
+        {/* TAB 3: Consulta DNS Rápida */}
+        {tab === 'dns' && (
+          <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6">
+            <GuideBox
+              title="Para que serve"
+              text="Consulta registros A (IPv4), AAAA (IPv6), MX (provedor de e-mail), NS (servidores DNS), TXT/SPF e _dmarc via Cloudflare DoH. Ajuda a descobrir onde o site está hospedado e se aceita/protege e-mails."
+            />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setDnsRes(null);
+                const d = await postTool<DnsResult>('dns', dnsInput);
+                if (d) setDnsRes(d);
+              }}
+              className="flex flex-col sm:flex-row gap-3"
+            >
+              <input
+                type="text"
+                value={dnsInput}
+                onChange={(e) => setDnsInput(e.target.value)}
+                placeholder="Ex: registro.br"
+                className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-sm font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setDnsInput('registro.br')}
+                className="rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2.5 text-xs text-zinc-200 hover:bg-zinc-700"
+              >
+                Exemplo
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-60"
+              >
+                {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Consultar DNS
+              </button>
+            </form>
+
+            {dnsRes && (
+              <div className="mt-6 space-y-3">
+                {Object.entries(dnsRes.records).map(([type, vals]) => (
+                  <div
+                    key={type}
+                    className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5 text-xs"
+                  >
+                    <span className="font-mono font-bold text-blue-400">{type}</span>
+                    {vals.length === 0 ? (
+                      <p className="text-zinc-500 mt-1">Sem registros</p>
+                    ) : (
+                      <ul className="mt-1 space-y-1 font-mono text-zinc-200">
+                        {vals.map((v, i) => (
+                          <li key={i} className="break-all">
+                            {v}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => openInBoard('domain', dnsRes.domain)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500"
+                >
+                  Abrir Domínio no Grafo <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* TAB 4: Headers & User-Agent */}
         {tab === 'ua-headers' && (
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <section className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 mb-3">
+                <Globe className="h-4 w-4 text-emerald-400" />
+                <h2 className="font-semibold text-white">Auditor de Segurança & Headers HTTP</h2>
+              </div>
+              <GuideBox
+                title="O que observar"
+                text="Verifica o semáforo de cabeçalhos defensivos (HSTS, CSP, X-Frame-Options) e revela tecnologias no header Server / X-Powered-By."
+              />
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setHeadersRes(null);
+                  const d = await postTool<HeadersResult>('headers', headerUrlInput);
+                  if (d) setHeadersRes(d);
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={headerUrlInput}
+                  onChange={(e) => setHeaderUrlInput(e.target.value)}
+                  placeholder="https://registro.br"
+                  className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setHeaderUrlInput('https://registro.br')}
+                  className="rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs text-zinc-200"
+                >
+                  Ex.
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500"
+                >
+                  Auditar
+                </button>
+              </form>
+
+              {headersRes && (
+                <div className="mt-4 space-y-3">
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 space-y-1.5">
+                    <p className="text-[11px] font-semibold text-zinc-400 uppercase">
+                      Semáforo de Segurança (HTTP {headersRes.status})
+                    </p>
+                    {headersRes.securityChecks.map((c) => (
+                      <div key={c.header} className="flex items-center justify-between text-xs">
+                        <span className="text-zinc-300">{c.label}</span>
+                        {c.present ? (
+                          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                        ) : (
+                          <XCircle className="h-4 w-4 text-red-400" />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="max-h-48 overflow-y-auto space-y-1 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 text-[11px] font-mono">
+                    {Object.entries(headersRes.headers).map(([k, v]) => (
+                      <div key={k} className="border-b border-zinc-900 pb-1">
+                        <span className="text-zinc-500">{k}:</span>{' '}
+                        <span className="text-zinc-200 break-all">{v}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6">
+              <div className="flex items-center gap-2 mb-3">
                 <Cpu className="h-4 w-4 text-blue-400" />
                 <h2 className="font-semibold text-white">Decodificador de User-Agent</h2>
               </div>
-              <form onSubmit={handleUaParse} className="mt-4 space-y-3">
+              <GuideBox
+                title="Para que serve"
+                text="Identifica sistema operacional, navegador, tipo de dispositivo ou se a requisição veio de um bot/crawler."
+              />
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const d = await postTool<{ parsed: UaParsed }>('user-agent', uaInput);
+                  if (d) setUaRes(d.parsed);
+                }}
+                className="space-y-3"
+              >
                 <textarea
                   rows={3}
                   value={uaInput}
@@ -392,12 +582,25 @@ export default function NetworkToolsPage() {
                   placeholder="Cole uma string User-Agent aqui..."
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-xs font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
                 />
-                <button
-                  type="submit"
-                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500"
-                >
-                  Decodificar
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setUaInput(
+                        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'
+                      )
+                    }
+                    className="rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs text-zinc-200"
+                  >
+                    Exemplo
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500"
+                  >
+                    Decodificar
+                  </button>
+                </div>
               </form>
 
               {uaRes && (
@@ -423,54 +626,181 @@ export default function NetworkToolsPage() {
                 </div>
               )}
             </section>
-
-            <section className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6">
-              <div className="flex items-center gap-2">
-                <Globe className="h-4 w-4 text-emerald-400" />
-                <h2 className="font-semibold text-white">Inspetor de Cabeçalhos HTTP</h2>
-              </div>
-              <form onSubmit={handleHeadersCheck} className="mt-4 flex gap-2">
-                <input
-                  type="text"
-                  value={headerUrlInput}
-                  onChange={(e) => setHeaderUrlInput(e.target.value)}
-                  placeholder="https://registro.br"
-                  className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500"
-                >
-                  Inspecionar
-                </button>
-              </form>
-
-              {headersRes && (
-                <div className="mt-4 max-h-64 overflow-y-auto space-y-1.5 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 text-[11px] font-mono">
-                  <p className="text-emerald-400 font-semibold">HTTP {headersRes.status}</p>
-                  {Object.entries(headersRes.headers).map(([k, v]) => (
-                    <div key={k} className="border-b border-zinc-900 pb-1">
-                      <span className="text-zinc-500">{k}:</span>{' '}
-                      <span className="text-zinc-200 break-all">{v}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
           </div>
         )}
 
-        {/* TAB 4: My IP */}
+        {/* TAB 5: Analisador de Cabeçalhos de E-mail */}
+        {tab === 'email-headers' && (
+          <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6">
+            <GuideBox
+              title="Como usar (Anti-Phishing)"
+              text='No Gmail ou Outlook, abra o e-mail suspeito → "Mostrar original" → copie os cabeçalhos e cole aqui. Verifique se SPF/DKIM/DMARC falharam ou se Return-Path difere de From (indício de spoofing).'
+            />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setEmailHeaderRes(null);
+                const d = await postTool<{ analysis: EmailHeaderAnalysis }>(
+                  'email-headers',
+                  emailHeaderInput
+                );
+                if (d) setEmailHeaderRes(d.analysis);
+              }}
+              className="space-y-3"
+            >
+              <textarea
+                rows={6}
+                value={emailHeaderInput}
+                onChange={(e) => setEmailHeaderInput(e.target.value)}
+                placeholder="Cole aqui os cabeçalhos brutos (From:, Return-Path:, Authentication-Results:, Received:)..."
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-xs font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEmailHeaderInput(
+                      'From: Suporte <suporte@banco-exemplo.com>\nReturn-Path: <bounce@servidor-desconhecido.net>\nAuthentication-Results: mx.google.com; spf=fail; dkim=none; dmarc=fail\nReceived: from mail.servidor-desconhecido.net ([200.160.2.3]) by mx.google.com'
+                    )
+                  }
+                  className="rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2 text-xs text-zinc-200"
+                >
+                  Exemplo Phishing
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-500"
+                >
+                  Analisar Cabeçalhos
+                </button>
+              </div>
+            </form>
+
+            {emailHeaderRes && (
+              <div className="mt-6 space-y-4">
+                <div className="grid gap-3 sm:grid-cols-3 text-xs">
+                  {[
+                    { k: 'SPF', v: emailHeaderRes.spf },
+                    { k: 'DKIM', v: emailHeaderRes.dkim },
+                    { k: 'DMARC', v: emailHeaderRes.dmarc },
+                  ].map((item) => (
+                    <div
+                      key={item.k}
+                      className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 flex justify-between"
+                    >
+                      <span className="font-mono text-zinc-400">{item.k}</span>
+                      <span
+                        className={`font-mono font-bold uppercase ${
+                          item.v === 'pass'
+                            ? 'text-emerald-400'
+                            : item.v
+                            ? 'text-red-400'
+                            : 'text-zinc-500'
+                        }`}
+                      >
+                        {item.v || 'N/A'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4 space-y-1.5 text-xs">
+                  <p>
+                    <span className="text-zinc-500">From:</span>{' '}
+                    <span className="text-white font-mono">{emailHeaderRes.from || '--'}</span>
+                  </p>
+                  <p>
+                    <span className="text-zinc-500">Return-Path:</span>{' '}
+                    <span className="text-white font-mono">
+                      {emailHeaderRes.returnPath || '--'}
+                    </span>
+                  </p>
+                  <p>
+                    <span className="text-zinc-500">Reply-To:</span>{' '}
+                    <span className="text-white font-mono">{emailHeaderRes.replyTo || '--'}</span>
+                  </p>
+                </div>
+
+                {emailHeaderRes.publicIps.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-zinc-400">IPs públicos na rota:</span>
+                    {emailHeaderRes.publicIps.map((ip) => (
+                      <button
+                        key={ip}
+                        type="button"
+                        onClick={() => openInBoard('ip', ip)}
+                        className="inline-flex items-center gap-1 rounded-full bg-blue-600/20 border border-blue-500/40 px-3 py-1 text-xs font-mono text-blue-300 hover:bg-blue-600/30"
+                      >
+                        Investigar {ip} <ArrowRight className="h-3 w-3" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* TAB 6: Fabricante MAC */}
+        {tab === 'mac' && (
+          <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6">
+            <GuideBox
+              title="Para que serve"
+              text="Os primeiros 6 dígitos hexadecimais (OUI) de um endereço MAC identificam o fabricante da placa de rede, roteador, câmera IP ou smartphone."
+            />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setMacRes(null);
+                const d = await postTool<MacResult>('mac', macInput);
+                if (d) setMacRes(d);
+              }}
+              className="flex flex-col sm:flex-row gap-3"
+            >
+              <input
+                type="text"
+                value={macInput}
+                onChange={(e) => setMacInput(e.target.value)}
+                placeholder="Ex: D8:3A:DD:11:22:33"
+                className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-sm font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setMacInput('D8:3A:DD:00:00:00')}
+                className="rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2.5 text-xs text-zinc-200"
+              >
+                Exemplo
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-500"
+              >
+                Identificar Fabricante
+              </button>
+            </form>
+
+            {macRes && (
+              <div className="mt-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs">
+                <p className="text-zinc-400">
+                  Prefixo OUI: <span className="font-mono text-white">{macRes.prefix}</span>
+                </p>
+                <p className="mt-1 text-base font-semibold text-emerald-300">{macRes.vendor}</p>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* TAB 7: My IP */}
         {tab === 'myip' && (
           <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6">
-            <h2 className="font-semibold text-white">Diagnóstico da Sua Sessão (Meu IP)</h2>
-            <p className="mt-1 text-xs text-zinc-400">
-              Exibe o IP público de saída e o User-Agent detectado na sua sessão atual.
-            </p>
-
+            <GuideBox
+              title="Diagnóstico de sessão"
+              text="Confirme se a sua VPN ou proxy está ativa antes de iniciar uma investigação sensível."
+            />
             {myIp ? (
-              <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
                   <p className="text-[11px] text-zinc-500 uppercase">IP Público</p>
                   <p className="mt-1 font-mono text-xl text-blue-400">{myIp.publicIp}</p>
@@ -493,7 +823,6 @@ export default function NetworkToolsPage() {
             )}
           </section>
         )}
-        <AdSlot slotId={process.env.NEXT_PUBLIC_ADSENSE_SLOT_TOOLS} />
       </main>
     </div>
   );

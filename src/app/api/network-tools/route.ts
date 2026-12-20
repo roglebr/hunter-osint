@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth';
-import { fetchWithTimeout } from '@/lib/osint/utils';
+import { fetchWithTimeout, normalizeDomain } from '@/lib/osint/utils';
 
 function isPrivateOrLocalHost(hostname: string): boolean {
   const h = hostname.toLowerCase();
@@ -64,6 +64,49 @@ function parseUserAgent(ua: string) {
   return { raw: s, os, browser, device, isBot };
 }
 
+function parseEmailHeaders(raw: string) {
+  const unfolded = raw.replace(/\r?\n[ \t]+/g, ' ');
+  const getHeader = (name: string) => {
+    const m = unfolded.match(new RegExp(`^${name}:\\s*(.+)$`, 'im'));
+    return m?.[1]?.trim() || null;
+  };
+
+  const authResults = getHeader('Authentication-Results') || '';
+  const receivedSpf = getHeader('Received-SPF') || '';
+  const spf =
+    authResults.match(/spf=(pass|fail|softfail|neutral|none)/i)?.[1] ||
+    receivedSpf.match(/^(pass|fail|softfail|neutral|none)/i)?.[1] ||
+    null;
+  const dkim = authResults.match(/dkim=(pass|fail|neutral|none)/i)?.[1] || null;
+  const dmarc = authResults.match(/dmarc=(pass|fail|none)/i)?.[1] || null;
+
+  const receivedLines = unfolded
+    .split(/\r?\n/)
+    .filter((l) => /^Received:/i.test(l))
+    .map((l) => l.replace(/^Received:\s*/i, '').trim())
+    .slice(0, 10);
+
+  const ipCandidates = new Set<string>();
+  for (const line of receivedLines) {
+    const matches = line.match(/\b(\d{1,3}(?:\.\d{1,3}){3})\b/g) ?? [];
+    for (const ip of matches) {
+      if (!isPrivateOrLocalHost(ip)) ipCandidates.add(ip);
+    }
+  }
+
+  return {
+    from: getHeader('From'),
+    returnPath: getHeader('Return-Path'),
+    replyTo: getHeader('Reply-To'),
+    subject: getHeader('Subject'),
+    spf,
+    dkim,
+    dmarc,
+    receivedHops: receivedLines,
+    publicIps: Array.from(ipCandidates),
+  };
+}
+
 export async function GET(req: NextRequest) {
   const session = await getServerSession();
   if (!session) {
@@ -73,7 +116,7 @@ export async function GET(req: NextRequest) {
   const ua = req.headers.get('user-agent') || 'Desconhecido';
   const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
   const realIp = req.headers.get('x-real-ip');
-  let clientIp = forwarded || realIp || '127.0.0.1';
+  const clientIp = forwarded || realIp || '127.0.0.1';
   let publicIp: string | null = null;
 
   try {
@@ -113,6 +156,79 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ parsed: parseUserAgent(value) });
     }
 
+    if (action === 'email-headers') {
+      return NextResponse.json({ analysis: parseEmailHeaders(value) });
+    }
+
+    if (action === 'mac') {
+      const cleanMac = value.replace(/[^a-fA-F0-9]/g, '').slice(0, 12);
+      if (cleanMac.length < 6) {
+        return NextResponse.json(
+          { error: 'Informe pelo menos 6 dígitos hexadecimais do MAC (ex: D8:3A:DD).' },
+          { status: 400 }
+        );
+      }
+      const res = await fetchWithTimeout(
+        `https://api.macvendors.com/${encodeURIComponent(value)}`,
+        {},
+        4000
+      );
+      if (!res.ok) {
+        return NextResponse.json(
+          { error: 'Fabricante não encontrado na base OUI ou limite de consulta atingido.' },
+          { status: 404 }
+        );
+      }
+      const vendor = await res.text();
+      return NextResponse.json({ mac: value, prefix: cleanMac.slice(0, 6).toUpperCase(), vendor });
+    }
+
+    if (action === 'dns') {
+      const domain = normalizeDomain(value);
+      if (!domain || !domain.includes('.')) {
+        return NextResponse.json({ error: 'Domínio inválido.' }, { status: 400 });
+      }
+      const types = ['A', 'AAAA', 'MX', 'NS', 'TXT'] as const;
+      const results: Record<string, string[]> = {};
+
+      await Promise.all(
+        types.map(async (t) => {
+          try {
+            const r = await fetchWithTimeout(
+              `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=${t}`,
+              { headers: { Accept: 'application/dns-json' } },
+              4000
+            );
+            if (r.ok) {
+              const j = (await r.json()) as { Answer?: Array<{ data: string }> };
+              results[t] = (j.Answer ?? []).map((a) => a.data);
+            } else {
+              results[t] = [];
+            }
+          } catch {
+            results[t] = [];
+          }
+        })
+      );
+
+      // DMARC
+      try {
+        const dr = await fetchWithTimeout(
+          `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(`_dmarc.${domain}`)}&type=TXT`,
+          { headers: { Accept: 'application/dns-json' } },
+          3500
+        );
+        if (dr.ok) {
+          const dj = (await dr.json()) as { Answer?: Array<{ data: string }> };
+          results.DMARC = (dj.Answer ?? []).map((a) => a.data);
+        }
+      } catch {
+        results.DMARC = [];
+      }
+
+      return NextResponse.json({ domain, records: results });
+    }
+
     if (action === 'unshorten') {
       const startUrl = validatePublicUrl(value);
       if (!startUrl) {
@@ -136,9 +252,7 @@ export async function POST(req: NextRequest) {
 
         if (res.status >= 300 && res.status < 400 && location) {
           const nextResolved = new URL(location, currentUrl);
-          if (isPrivateOrLocalHost(nextResolved.hostname)) {
-            break;
-          }
+          if (isPrivateOrLocalHost(nextResolved.hostname)) break;
           currentUrl = nextResolved.toString();
         } else {
           break;
@@ -166,13 +280,26 @@ export async function POST(req: NextRequest) {
       const res = await fetchWithTimeout(target.toString(), { method: 'HEAD' }, 5000);
       const headers: Record<string, string> = {};
       res.headers.forEach((v, k) => {
-        headers[k] = v;
+        headers[k.toLowerCase()] = v;
       });
+
+      const secChecks = [
+        { header: 'strict-transport-security', label: 'HSTS (HTTPS obrigatório)' },
+        { header: 'content-security-policy', label: 'CSP (Proteção XSS)' },
+        { header: 'x-frame-options', label: 'X-Frame-Options (Anti-Clickjacking)' },
+        { header: 'x-content-type-options', label: 'X-Content-Type-Options (nosniff)' },
+        { header: 'referrer-policy', label: 'Referrer-Policy' },
+      ].map((c) => ({
+        ...c,
+        present: Boolean(headers[c.header]),
+      }));
 
       return NextResponse.json({
         url: res.url || target.toString(),
+        domain: target.hostname.replace(/^www\./, ''),
         status: res.status,
         headers,
+        securityChecks: secChecks,
       });
     }
 
