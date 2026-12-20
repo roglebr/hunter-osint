@@ -6,6 +6,7 @@ import {
   AtSign,
   Building2,
   Car,
+  Coins,
   QrCode,
   ExternalLink,
   FileText,
@@ -45,6 +46,8 @@ function getIcon(type: EntityType) {
       return MapPin;
     case 'processo':
       return Scale;
+    case 'crypto':
+      return Coins;
     case 'name':
       return User;
     case 'domain':
@@ -74,6 +77,7 @@ const EXPANDABLE_TYPES = new Set<EntityType>([
   'cep',
   'company',
   'processo',
+  'crypto',
   'email',
   'username',
   'phone',

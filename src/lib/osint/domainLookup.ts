@@ -1,4 +1,5 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
+import { checkAbuseChUrlhaus } from './threatIntel';
 import { fetchJson, fetchWithRetry, formatCNPJ, formatCPF, normalizeDomain, onlyDigits } from './utils';
 
 interface RdapResponse {
@@ -616,6 +617,13 @@ export async function investigateDomain(
             });
           }
         }
+      }
+    })(),
+    (async () => {
+      const threat = await checkAbuseChUrlhaus(domain);
+      if (threat) {
+        sourceSummary.push('Abuse.ch URLhaus');
+        discoveries.push(threat);
       }
     })(),
   ]);

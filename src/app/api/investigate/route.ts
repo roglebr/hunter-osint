@@ -10,6 +10,7 @@ import {
 import { investigateCEP } from '@/lib/osint/cepLookup';
 import { investigateCNPJ } from '@/lib/osint/cnpjLookup';
 import { investigateCPF } from '@/lib/osint/cpfLookup';
+import { investigateCrypto } from '@/lib/osint/cryptoLookup';
 import { investigateDomain } from '@/lib/osint/domainLookup';
 import { investigateEmail } from '@/lib/osint/emailLookup';
 import {
@@ -96,6 +97,9 @@ export async function POST(req: NextRequest) {
         break;
       case 'processo':
         result = await investigateProcessoCNJ(value, apiKeys);
+        break;
+      case 'crypto':
+        result = await investigateCrypto(value);
         break;
       case 'placa':
         result = await investigatePlaca(value, apiKeys);

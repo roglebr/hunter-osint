@@ -1,4 +1,5 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
+import { checkAbuseChUrlhaus } from './threatIntel';
 import { fetchWithRetry } from './utils';
 import { webSearch } from './webSearch';
 import { isUncommonSurname, partnerOtherCompanies, partnerSanctionsAndServant, surnameOf } from './crossData';
@@ -266,6 +267,13 @@ export async function investigateIP(
     }
   } catch {
     // Non-fatal
+  }
+
+  // Threat Intel (Abuse.ch URLhaus)
+  const threat = await checkAbuseChUrlhaus(ip);
+  if (threat) {
+    sourceSummary.push('Abuse.ch URLhaus');
+    discoveries.push(threat);
   }
 
   return { discoveries, sourceSummary, updatedDetails, warnings };

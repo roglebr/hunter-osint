@@ -45,6 +45,7 @@ import { loadUserApiKeys } from '@/lib/apiKeysStore';
 import { upsertBoard } from '@/lib/boardsStore';
 import { ENTITY_CONFIG, STARTER_TYPES } from '@/lib/entityConfig';
 import { computeCorrelations } from '@/lib/osint/correlations';
+import { detectEntityType } from '@/lib/osint/detectType';
 import {
   EntityType,
   ExpansionHistoryEntry,
@@ -93,6 +94,8 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
 
   const [starterType, setStarterType] = useState<EntityType>('domain');
   const [starterValue, setStarterValue] = useState('');
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchText, setBatchText] = useState('');
   const [showAddPanel, setShowAddPanel] = useState(initialBoard.nodes.length === 0);
   const [showHistoryPanel, setShowHistoryPanel] = useState(false);
   const [showCorrelations, setShowCorrelations] = useState(false);
@@ -457,6 +460,66 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     setStarterValue('');
     setShowAddPanel(false);
     setSelectedNodeId(newNode.id);
+  }
+
+  function handleAddBatchNodes(e: React.FormEvent) {
+    e.preventDefault();
+    const lines = batchText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 25);
+    if (lines.length === 0) return;
+
+    const existingKeys = new Set(
+      nodes.map(
+        (n) =>
+          `${n.data.type}:${n.data.normalizedValue || normalizeClientValue(n.data.type, n.data.value)}`
+      )
+    );
+    const created: Node<InvestigationNodeData>[] = [];
+
+    lines.forEach((val, idx) => {
+      const detected = detectEntityType(val);
+      const norm = normalizeClientValue(detected, val);
+      const key = `${detected}:${norm}`;
+      if (existingKeys.has(key)) return;
+      existingKeys.add(key);
+
+      created.push({
+        id: `node-batch-${Date.now()}-${idx}`,
+        type: 'entity',
+        position: {
+          x: 120 + (idx % 3) * 300,
+          y: 120 + Math.floor(idx / 3) * 160,
+        },
+        data: {
+          label: detected === 'username' ? `@${val.replace(/^@/, '')}` : val,
+          value: val,
+          normalizedValue: norm,
+          type: detected,
+          subtitle: 'Adicionado em lote (Smart Detect)',
+          source: 'Entrada em Lote',
+          confidence: 'confirmado',
+          fetchedAt: new Date().toISOString(),
+        },
+      });
+    });
+
+    if (created.length > 0) {
+      setNodes((prev) => [...prev, ...created]);
+      setStatusBanner({
+        text: `${created.length} nó(s) adicionado(s) em lote com detecção automática.`,
+        tone: 'info',
+      });
+    } else {
+      setStatusBanner({
+        text: 'Todos os alvos informados já existem no quadro.',
+        tone: 'warn',
+      });
+    }
+    setBatchText('');
+    setShowAddPanel(false);
   }
 
   async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -1177,47 +1240,80 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="mt-1 text-xs text-zinc-300">
-              Por onde deseja iniciar sua Investigação?
-            </p>
-
-            <form onSubmit={handleAddStarterNode} className="mt-3 space-y-3">
-              <div className="flex flex-wrap gap-1.5">
-                {STARTER_TYPES.map((t) => {
-                  const meta = ENTITY_CONFIG[t];
-                  const active = starterType === t;
-                  return (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setStarterType(t)}
-                      className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                        active
-                          ? meta.badgeClass
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      {meta.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <input
-                type="text"
-                value={starterValue}
-                onChange={(e) => setStarterValue(e.target.value)}
-                placeholder={ENTITY_CONFIG[starterType].placeholder}
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
-              />
-
+            <div className="mt-2 flex items-center justify-between text-[11px]">
+              <span className="text-zinc-300">
+                {batchMode ? 'Cole 1 alvo por linha (até 25):' : 'Smart Input (detecta o tipo):'}
+              </span>
               <button
-                type="submit"
-                className="w-full rounded-xl bg-blue-600 py-2 text-xs font-semibold text-white hover:bg-blue-500 transition"
+                type="button"
+                onClick={() => setBatchMode((b) => !b)}
+                className="text-blue-400 hover:underline font-medium"
               >
-                Adicionar ao Quadro
+                {batchMode ? 'Modo Único' : 'Modo Lote'}
               </button>
-            </form>
+            </div>
+
+            {batchMode ? (
+              <form onSubmit={handleAddBatchNodes} className="mt-3 space-y-3">
+                <textarea
+                  rows={5}
+                  value={batchText}
+                  onChange={(e) => setBatchText(e.target.value)}
+                  placeholder={'registro.br\n200.160.2.3\n05.506.560/0001-36\nbc1q...'}
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-xs font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-blue-600 py-2 text-xs font-semibold text-white hover:bg-blue-500 transition"
+                >
+                  Adicionar Todos ao Quadro
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleAddStarterNode} className="mt-3 space-y-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {STARTER_TYPES.map((t) => {
+                    const meta = ENTITY_CONFIG[t];
+                    const active = starterType === t;
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setStarterType(t)}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                          active
+                            ? meta.badgeClass
+                            : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {meta.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <input
+                  type="text"
+                  value={starterValue}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setStarterValue(val);
+                    if (val.trim().length >= 3) {
+                      setStarterType(detectEntityType(val));
+                    }
+                  }}
+                  placeholder={ENTITY_CONFIG[starterType].placeholder}
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
+                />
+
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-blue-600 py-2 text-xs font-semibold text-white hover:bg-blue-500 transition"
+                >
+                  Adicionar ao Quadro
+                </button>
+              </form>
+            )}
           </div>
         )}
 

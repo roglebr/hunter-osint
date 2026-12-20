@@ -4,6 +4,7 @@ export type EntityType =
   | 'cnpj'
   | 'cep'
   | 'processo'
+  | 'crypto'
   | 'name'
   | 'domain'
   | 'phone'
