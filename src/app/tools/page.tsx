@@ -1,5 +1,6 @@
 'use client';
 
+import { AdSlot } from '@/components/AdSense';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -492,6 +493,7 @@ export default function NetworkToolsPage() {
             )}
           </section>
         )}
+        <AdSlot slotId={process.env.NEXT_PUBLIC_ADSENSE_SLOT_TOOLS} />
       </main>
     </div>
   );
