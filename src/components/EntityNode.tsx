@@ -5,6 +5,8 @@ import { Handle, Position, type NodeProps, type Node } from '@xyflow/react';
 import {
   AtSign,
   Building2,
+  Car,
+  QrCode,
   ExternalLink,
   FileText,
   Globe,
@@ -57,6 +59,10 @@ function getIcon(type: EntityType) {
       return Share2;
     case 'breach':
       return ShieldAlert;
+    case 'placa':
+      return Car;
+    case 'pix':
+      return QrCode;
     default:
       return FileText;
   }
@@ -74,6 +80,8 @@ const EXPANDABLE_TYPES = new Set<EntityType>([
   'cpf',
   'ip',
   'name',
+  'placa',
+  'pix',
 ]);
 
 function EntityNodeComponent({ id, data, selected }: NodeProps<EntityFlowNode>) {
@@ -119,6 +127,14 @@ function EntityNodeComponent({ id, data, selected }: NodeProps<EntityFlowNode>) 
               title="Nível de confiança da fonte"
             >
               {data.confidence}
+            </span>
+          )}
+          {(data.connectionCount ?? 0) >= 2 && (
+            <span
+              className="rounded bg-violet-500/20 px-1.5 py-0.5 text-[9px] font-mono text-violet-300"
+              title={`${data.connectionCount} conexões neste quadro (valor repetido/conectado)`}
+            >
+              ×{data.connectionCount}
             </span>
           )}
           {data.isMock && (

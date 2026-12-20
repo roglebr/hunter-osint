@@ -29,6 +29,8 @@ import {
   KeyRound,
   Network,
   Plus,
+  Upload,
+  Workflow,
   Printer,
   Search,
   Sparkles,
@@ -63,6 +65,8 @@ function normalizeClientValue(type: EntityType, val: string): string {
   if (['cpf', 'cnpj', 'cep', 'processo', 'phone'].includes(type)) {
     return v.replace(/\D/g, '') || v.toLowerCase();
   }
+  if (type === 'placa') return v.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (type === 'pix') return v.toLowerCase().replace(/[\s()-]/g, '');
   return v.toLowerCase();
 }
 
@@ -93,17 +97,25 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     tone: 'info' | 'warn';
   } | null>(null);
 
+  const [chainProgress, setChainProgress] = useState<string | null>(null);
+  const chainCancelRef = useRef(false);
+  const nodesRef = useRef(nodes);
+  useEffect(() => {
+    nodesRef.current = nodes;
+  }, [nodes]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
 
   // Persist changes to user's isolated localStorage (skip for guest demo)
   useEffect(() => {
     if (!userId) return;
     const cleanNodes: GraphNode[] = nodes.map((n) => {
-      const { onInvestigate: _cb, investigatingId: _iid, ...restData } =
+      const { onInvestigate: _cb, investigatingId: _iid, connectionCount: _cc, ...restData } =
         n.data as InvestigationNodeData & {
           onInvestigate?: unknown;
           investigatingId?: unknown;
+          connectionCount?: unknown;
         };
       return {
         id: n.id,
@@ -369,18 +381,22 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     [nodes, includeMockFallback, isDemoGuest, userId, setNodes, setEdges]
   );
 
-  const nodesWithCallbacks = useMemo(
-    () =>
-      nodes.map((n) => ({
-        ...n,
-        data: {
-          ...n.data,
-          onInvestigate: handleInvestigateNode,
-          investigatingId,
-        },
-      })),
-    [nodes, handleInvestigateNode, investigatingId]
-  );
+  const nodesWithCallbacks = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const e of edges) {
+      counts.set(e.source, (counts.get(e.source) ?? 0) + 1);
+      counts.set(e.target, (counts.get(e.target) ?? 0) + 1);
+    }
+    return nodes.map((n) => ({
+      ...n,
+      data: {
+        ...n.data,
+        connectionCount: counts.get(n.id) ?? 0,
+        onInvestigate: handleInvestigateNode,
+        investigatingId,
+      },
+    }));
+  }, [nodes, edges, handleInvestigateNode, investigatingId]);
 
   const nodeTypes = useMemo(() => ({ entity: EntityNode }), []);
 
@@ -514,9 +530,119 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     }
   }
 
+
+  const EXPANDABLE = new Set<EntityType>([
+    'domain', 'cnpj', 'cep', 'company', 'processo', 'email', 'username',
+    'phone', 'cpf', 'ip', 'name', 'placa', 'pix',
+  ]);
+
+  async function handleChainExpand() {
+    if (chainProgress) {
+      chainCancelRef.current = true;
+      return;
+    }
+    chainCancelRef.current = false;
+    const MAX = 12;
+    let done = 0;
+    const seen = new Set<string>();
+    // Profundidade 1: nós atuais não investigados; profundidade 2: os que surgirem.
+    let queue: Array<{ id: string; depth: number }> = nodesRef.current
+      .filter((n) => !n.data.investigated && EXPANDABLE.has(n.data.type))
+      .map((n) => ({ id: n.id, depth: 1 }));
+    if (queue.length === 0) {
+      setStatusBanner({ text: 'Nenhum nó expansível pendente para a cadeia.', tone: 'info' });
+      return;
+    }
+    while (queue.length > 0 && done < MAX && !chainCancelRef.current) {
+      const item = queue.shift()!;
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      const beforeIds = new Set(nodesRef.current.map((n) => n.id));
+      setChainProgress(`Expandindo em cadeia: ${done + 1}/${MAX} (profundidade ${item.depth}) — clique para cancelar`);
+      await handleInvestigateNode(item.id);
+      done++;
+      // Aguarda o estado assentar para enxergar os nós novos.
+      await new Promise((r) => setTimeout(r, 350));
+      if (item.depth < 2) {
+        for (const n of nodesRef.current) {
+          if (!beforeIds.has(n.id) && !n.data.investigated && EXPANDABLE.has(n.data.type)) {
+            queue.push({ id: n.id, depth: item.depth + 1 });
+          }
+        }
+      }
+    }
+    setChainProgress(null);
+    setStatusBanner({
+      text: chainCancelRef.current
+        ? `Expansão em cadeia cancelada após ${done} nó(s).`
+        : `Expansão em cadeia concluída: ${done} nó(s) expandido(s)${done >= MAX ? ' (limite de 12)' : ''}.`,
+      tone: 'info',
+    });
+  }
+
+  async function handleImportJson(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as {
+        title?: string;
+        nodes?: GraphNode[];
+        edges?: GraphEdge[];
+        history?: ExpansionHistoryEntry[];
+      };
+      if (!Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges)) {
+        throw new Error('formato');
+      }
+      const cleanNodes = parsed.nodes
+        .filter(
+          (n) =>
+            n && typeof n.id === 'string' && n.data &&
+            typeof n.data.label === 'string' && typeof n.data.value === 'string' &&
+            ENTITY_CONFIG[n.data.type as EntityType]
+        )
+        .map((n) => ({
+          id: n.id,
+          type: 'entity' as const,
+          position: {
+            x: Number(n.position?.x) || 140,
+            y: Number(n.position?.y) || 140,
+          },
+          data: { ...n.data },
+        }));
+      const ids = new Set(cleanNodes.map((n) => n.id));
+      const cleanEdges = parsed.edges
+        .filter((ed) => ed && ids.has(ed.source) && ids.has(ed.target))
+        .map((ed) => ({
+          id: typeof ed.id === 'string' ? ed.id : `e-${ed.source}-${ed.target}`,
+          source: ed.source,
+          target: ed.target,
+          label: typeof ed.label === 'string' ? ed.label : undefined,
+          animated: Boolean(ed.animated),
+          style: { stroke: '#3b82f6' },
+          labelStyle: { fill: '#a1a1aa', fontSize: 10 },
+        }));
+      if (cleanNodes.length === 0) throw new Error('vazio');
+      setNodes(cleanNodes as Node<InvestigationNodeData>[]);
+      setEdges(cleanEdges as Edge[]);
+      setHistory(Array.isArray(parsed.history) ? parsed.history : []);
+      if (parsed.title) setBoardTitle(String(parsed.title));
+      setSelectedNodeId(null);
+      setStatusBanner({
+        text: `Investigação importada: ${cleanNodes.length} nó(s), ${cleanEdges.length} relação(ões).`,
+        tone: 'info',
+      });
+    } catch {
+      setStatusBanner({
+        text: 'Arquivo JSON inválido para importação (esperado: exportação do Hunter).',
+        tone: 'warn',
+      });
+    }
+  }
+
   function handleExportJson() {
     const blob = new Blob(
-      [JSON.stringify({ title: boardTitle, nodes, edges, history }, null, 2)],
+      [JSON.stringify({ app: 'hunter-osint', version: 1, exportedAt: new Date().toISOString(), title: boardTitle, nodes, edges, history }, null, 2)],
       { type: 'application/json' }
     );
     const url = URL.createObjectURL(blob);
@@ -577,6 +703,28 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
         (e) => `<tr><td>${esc(labelById.get(e.source) || e.source)}</td><td>${esc(e.label || 'relacionado')}</td><td>${esc(labelById.get(e.target) || e.target)}</td></tr>`
       )
       .join('');
+
+    const extractDate = (n: (typeof nodes)[number]): string | null => {
+      const texts = [
+        n.data.label,
+        n.data.subtitle ?? '',
+        ...Object.values(n.data.details ?? {}).map((v) => String(v ?? '')),
+      ].join(' ');
+      const iso = texts.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+      if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+      const br = texts.match(/\b(\d{2})\/(\d{2})\/(20\d{2})\b/);
+      if (br) return `${br[3]}-${br[2]}-${br[1]}`;
+      return null;
+    };
+    const timelineRows = nodes
+      .map((n) => ({ n, date: extractDate(n) }))
+      .filter((x): x is { n: (typeof nodes)[number]; date: string } => Boolean(x.date))
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map(
+        ({ n, date }) =>
+          `<tr><td>${esc(date.split('-').reverse().join('/'))}</td><td><strong>${esc(n.data.label)}</strong><br><small>${esc(n.data.subtitle || n.data.value)}</small></td><td>${esc(n.data.source || '-')}</td></tr>`
+      )
+      .join('');
     const historyRows = history
       .map(
         (h) => `<tr><td>${esc(new Date(h.timestamp).toLocaleString('pt-BR'))}</td><td>${esc(h.nodeLabel)} (${esc(h.nodeType)})</td><td>${esc(h.sources.join(', '))}</td><td>${h.addedCount}</td></tr>`
@@ -589,7 +737,7 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
 <button onclick="window.print()">Imprimir / Salvar como PDF</button>
 <h2>Nós</h2><table><thead><tr><th>Tipo</th><th>Rótulo / Valor</th><th>Fonte</th><th>Confiança</th><th>Data</th></tr></thead><tbody>${nodeRows || '<tr><td colspan="5">Sem nós.</td></tr>'}</tbody></table>
 <h2>Relações</h2><table><thead><tr><th>De</th><th>Relação</th><th>Para</th></tr></thead><tbody>${edgeRows || '<tr><td colspan="3">Sem relações.</td></tr>'}</tbody></table>
-<h2>Histórico de expansões</h2><table><thead><tr><th>Data</th><th>Nó expandido</th><th>Fontes</th><th>Adicionados</th></tr></thead><tbody>${historyRows || '<tr><td colspan="4">Sem expansões.</td></tr>'}</tbody></table>
+<h2>Linha do tempo (nós com data)</h2><table><thead><tr><th>Data</th><th>Evento / Nó</th><th>Fonte</th></tr></thead><tbody>${timelineRows || '<tr><td colspan="3">Sem nós com data detectável.</td></tr>'}</tbody></table>\n<h2>Histórico de expansões</h2><table><thead><tr><th>Data</th><th>Nó expandido</th><th>Fontes</th><th>Adicionados</th></tr></thead><tbody>${historyRows || '<tr><td colspan="4">Sem expansões.</td></tr>'}</tbody></table>
 </body></html>`;
     const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -709,6 +857,32 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
 
           <button
             type="button"
+            onClick={handleChainExpand}
+            className="hidden sm:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+            title="Expandir em cadeia: nós pendentes até profundidade 2 (máx. 12)"
+          >
+            <Workflow className="h-3.5 w-3.5 text-violet-400" />
+            <span className="hidden xl:inline">{chainProgress ? 'Cancelar cadeia' : 'Expandir em cadeia'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            className="hidden md:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+            title="Importar investigação (JSON exportado do Hunter)"
+          >
+            <Upload className="h-3.5 w-3.5 text-emerald-400" />
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleImportJson}
+            className="hidden"
+          />
+
+          <button
+            type="button"
             onClick={handleExportJson}
             className="hidden md:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
             title="Exportar JSON"
@@ -790,6 +964,12 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
           <Controls />
           <MiniMap nodeStrokeWidth={3} zoomable pannable />
         </ReactFlow>
+
+        {chainProgress && (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 rounded-full border border-violet-500/40 bg-zinc-900/95 px-4 py-2 text-xs text-violet-200 shadow-xl">
+            {chainProgress}
+          </div>
+        )}
 
         {statusBanner && (
           <div
