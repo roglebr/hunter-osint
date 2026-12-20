@@ -20,7 +20,7 @@ import {
 import { investigatePhone } from '@/lib/osint/phoneLookup';
 import { investigateProcessoCNJ } from '@/lib/osint/processoLookup';
 import { investigateUsername } from '@/lib/osint/usernameLookup';
-import { InvestigateRequest, InvestigateResponse } from '@/lib/types';
+import { ConfidenceLevel, InvestigateRequest, InvestigateResponse } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession();
@@ -105,24 +105,61 @@ export async function POST(req: NextRequest) {
     }
 
     const now = new Date().toISOString();
-    const stampedDiscoveries = result.discoveries.map((d) => ({
+    const stamped = result.discoveries.map((d) => ({
       ...d,
       normalizedValue: d.normalizedValue || normalizeEntityValue(d.type, d.value),
       fetchedAt: d.fetchedAt || now,
-      confidence: d.confidence ?? (d.isMock ? 'possível' : 'confirmado'),
+      confidence: (d.confidence ?? (d.isMock ? 'possível' : 'confirmado')) as ConfidenceLevel,
     }));
+
+    // Deduplica por type+normalizedValue fundindo fontes: 2+ fontes
+    // independentes confirmando o mesmo dado sobem a confiança.
+    const confidenceRank: Record<ConfidenceLevel, number> = {
+      'possível': 1,
+      'provável': 2,
+      confirmado: 3,
+    };
+    const byKey = new Map<string, (typeof stamped)[number] & { fontesSet: Set<string> }>();
+    for (const d of stamped) {
+      const key = `${d.type}:${d.normalizedValue}`;
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, { ...d, fontesSet: new Set([d.source]) });
+        continue;
+      }
+      existing.fontesSet.add(d.source);
+      if (confidenceRank[d.confidence] > confidenceRank[existing.confidence]) {
+        existing.confidence = d.confidence;
+      }
+      existing.details = { ...(d.details ?? {}), ...(existing.details ?? {}) };
+      existing.subtitle = existing.subtitle ?? d.subtitle;
+      existing.avatarUrl = existing.avatarUrl ?? d.avatarUrl;
+      existing.sourceUrl = existing.sourceUrl ?? d.sourceUrl;
+    }
+    const stampedDiscoveries = Array.from(byKey.values()).map(({ fontesSet, ...d }) => {
+      const fontes = Array.from(fontesSet);
+      return {
+        ...d,
+        source: fontes.join(' + '),
+        confidence: (fontes.length >= 2 ? 'confirmado' : d.confidence) as ConfidenceLevel,
+        details: { ...(d.details ?? {}), fontes: fontes.join(', ') },
+      };
+    });
 
     const payload: InvestigateResponse = {
       query: { type, value: value.trim(), normalizedValue },
-      sourceSummary: result.sourceSummary,
+      sourceSummary: Array.from(new Set(result.sourceSummary)),
       updatedSourceDetails: result.updatedDetails,
       discoveries: stampedDiscoveries,
-      warnings: result.warnings,
+      warnings: Array.from(new Set(result.warnings)),
       cached: false,
       fetchedAt: now,
     };
 
-    setCachedInvestigation(cacheKey, payload);
+    // Resultado vazio ou só com warnings pode ser falha transitória de fonte:
+    // cache curto (5 min) em vez de congelar por 24h.
+    const weakResult = stampedDiscoveries.length === 0;
+    setCachedInvestigation(cacheKey, payload, weakResult ? 5 * 60 * 1000 : undefined);
     return NextResponse.json(payload);
   } catch (err) {
     console.error('Investigation API error:', err);
