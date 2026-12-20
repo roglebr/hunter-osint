@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchJson, fetchWithRetry } from './utils';
 import { webSearch } from './webSearch';
+import { checkEmailHolehe } from './holehe';
 
 const FREE_PROVIDERS = new Set([
   'gmail.com',
@@ -203,75 +204,49 @@ export async function investigateEmail(
     })()
   );
 
+  // 6. Holehe: em quais serviços o e-mail está cadastrado.
+  // Só endpoints de validação/login que NÃO notificam o alvo nem criam
+  // conta (ver holehe.ts). Inspirado no Holehe (megadose).
   tasks.push(
     (async () => {
-  // 6. Holehe-style public service check (Duolingo)
-  try {
-    const duoRes = await fetchWithRetry(
-      `https://www.duolingo.com/2017-06-30/users?email=${encodeURIComponent(email)}`,
-      {},
-      { timeoutMs: 3500, retries: 2 }
-    );
-    if (duoRes.ok) {
-      const duo = (await duoRes.json()) as {
-        users?: Array<{ username?: string; name?: string }>;
-      };
-      const u = duo.users?.[0];
-      if (u?.username) {
-        sourceSummary.push('Holehe (Duolingo)');
-        discoveries.push({
-          type: 'social',
-          label: `Duolingo: @${u.username}`,
-          value: `https://www.duolingo.com/profile/${u.username}`,
-          relation: 'Conta Duolingo vinculada',
-          subtitle: u.name || undefined,
-          source: 'Holehe Check',
-          confidence: 'confirmado',
-        });
-      }
-    }
-  } catch {
-    // Non-fatal
-  }
-    })()
-  );
-
-  // Holehe-style extra (endpoints de existência que NÃO notificam o alvo):
-  // Spotify validate (status 20 = conta existe) e WordPress auth-options
-  // (200 = usuário existe; 404 unknown_user). Nenhum dispara e-mail.
-  tasks.push(
-    (async () => {
-      const [spotify, wordpress] = await Promise.allSettled([
-        fetchJson<{ status?: number }>(
-          `https://spclient.wg.spotify.com/signup/public/v1/account?validate=1&email=${encodeURIComponent(email)}`,
-          {}, { timeoutMs: 4000, retries: 1 }
-        ),
-        fetchWithRetry(
-          `https://public-api.wordpress.com/rest/v1.1/users/${encodeURIComponent(email)}/auth-options`,
-          {}, { timeoutMs: 4000, retries: 1 }
-        ),
-      ]);
-      if (spotify.status === 'fulfilled' && spotify.value.ok && spotify.value.data?.status === 20) {
-        sourceSummary.push('Holehe (Spotify)');
-        discoveries.push({
-          type: 'social',
-          label: 'Spotify: conta vinculada',
-          value: 'https://open.spotify.com/',
-          relation: 'Conta Spotify vinculada',
-          source: 'Holehe Check',
-          confidence: 'provável',
-        });
-      }
-      if (wordpress.status === 'fulfilled' && wordpress.value.ok) {
-        sourceSummary.push('Holehe (WordPress)');
-        discoveries.push({
-          type: 'social',
-          label: 'WordPress.com: conta vinculada',
-          value: 'https://wordpress.com/',
-          relation: 'Conta WordPress vinculada',
-          source: 'Holehe Check',
-          confidence: 'provável',
-        });
+      try {
+        const holehe = await checkEmailHolehe(email);
+        sourceSummary.push(
+          `Holehe (${holehe.checked} serviços verificados, ${holehe.found} conta(s) encontrada(s))`
+        );
+        updatedDetails.holeheVerificados = holehe.checked;
+        updatedDetails.holeheEncontrados = holehe.found;
+        updatedDetails.holeheInconclusivos = holehe.inconclusive;
+        for (const r of holehe.results) {
+          if (r.exists !== true) continue;
+          const hints = [
+            r.others,
+            r.emailRecovery ? `recuperação: ${r.emailRecovery}` : null,
+            r.phoneNumber ? `telefone: ${r.phoneNumber}` : null,
+          ].filter(Boolean);
+          discoveries.push({
+            type: 'social',
+            label: `${r.name}: conta cadastrada`,
+            value: `https://${r.domain}`,
+            relation: 'Conta cadastrada (Holehe)',
+            subtitle: [`método: ${r.method}`, ...hints].join(' • '),
+            source: 'Holehe Check',
+            confidence: 'provável',
+            details: { servico: r.name, dominio: r.domain, metodo: r.method },
+          });
+        }
+        if (holehe.inconclusive > 0) {
+          warnings.push(
+            `Holehe: ${holehe.inconclusive} serviço(s) inconclusivo(s) (bloqueio/rate limit) — ausência não confirmada neles.`
+          );
+        }
+        if (holehe.truncated) {
+          warnings.push(
+            `Holehe: orçamento de tempo atingido — ${holehe.checked}/${holehe.total} serviços verificados.`
+          );
+        }
+      } catch {
+        warnings.push('Holehe: verificação de cadastros indisponível no momento.');
       }
     })()
   );
