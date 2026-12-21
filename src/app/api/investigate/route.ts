@@ -55,7 +55,21 @@ export async function POST(req: NextRequest) {
 
     const cached = await getCachedInvestigationPersistent(cacheKey);
     if (cached) {
-      return NextResponse.json(cached);
+      // Username com cobertura Maigret incompleta: o cache não pode travar
+      // a rotação da fila por 24h. Após 60s, reexpande e continua a fila.
+      const details = cached.updatedSourceDetails ?? {};
+      const maigretTotal = Number(details.maigretTotal ?? 0);
+      const maigretCovered = Number(details.maigretCoberturaAcumulada ?? 0);
+      const ageMs = Date.now() - Date.parse(cached.fetchedAt ?? '');
+      const rotationPending =
+        type === 'username' &&
+        maigretTotal > 0 &&
+        maigretCovered < maigretTotal &&
+        Number.isFinite(ageMs) &&
+        ageMs > 60_000;
+      if (!rotationPending) {
+        return NextResponse.json(cached);
+      }
     }
 
     let result: {
