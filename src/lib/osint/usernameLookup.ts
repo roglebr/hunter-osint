@@ -170,7 +170,18 @@ export async function investigateUsername(
   updatedDetails: Record<string, string | number | boolean | null>;
   warnings: string[];
 }> {
-  const username = rawInput.trim().replace(/^@/, '');
+  const username = (() => {
+    let v = rawInput.trim();
+    if (/^https?:\/\//i.test(v)) {
+      try {
+        const parts = new URL(v).pathname.split('/').filter(Boolean);
+        if (parts.length > 0) v = parts[parts.length - 1];
+      } catch {
+        // ignore
+      }
+    }
+    return v.replace(/^@/, '').trim();
+  })();
   const discoveries: DiscoveredEntity[] = [];
   const sourceSummary: string[] = [];
   const warnings: string[] = [];

@@ -56,6 +56,13 @@ export function Navbar({ lang = 'pt', onToggleLang, showBoardLink = true }: Navb
           </Link>
 
           <Link
+            href="/plataformas"
+            className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/60 px-3.5 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+          >
+            {lang === 'en' ? 'Platforms' : 'Plataformas'}
+          </Link>
+
+          <Link
             href="/docs"
             className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/60 px-3.5 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
           >

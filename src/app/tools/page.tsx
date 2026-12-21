@@ -30,6 +30,7 @@ import { EntityType, InvestigateResponse, InvestigationBoard } from '@/lib/types
 import { useAuth } from '@/lib/useAuth';
 
 type ToolTab =
+  | 'scanner'
   | 'unshorten'
   | 'reverse-image'
   | 'ip'
@@ -38,6 +39,16 @@ type ToolTab =
   | 'email-headers'
   | 'mac'
   | 'myip';
+
+interface ScanMatrixItem {
+  name: string;
+  category: string;
+  status: 'waiting' | 'found' | 'not_found';
+  profileUrl?: string;
+  subtitle?: string;
+  avatarUrl?: string;
+  score?: number;
+}
 
 interface ReverseImageApiResult {
   imageUrl: string;
@@ -200,6 +211,12 @@ export default function NetworkToolsPage() {
   const [localImgRes, setLocalImgRes] = useState<LocalImageResult | null>(null);
   const imgFileRef = useRef<HTMLInputElement>(null);
 
+  const [scanInput, setScanInput] = useState('');
+  const [scanRunning, setScanRunning] = useState(false);
+  const [scanItems, setScanItems] = useState<ScanMatrixItem[]>([]);
+  const [scanElapsed, setScanElapsed] = useState(0);
+  const [scanUsername, setScanUsername] = useState('');
+
   const [myIp, setMyIp] = useState<MyIpInfo | null>(null);
 
   useEffect(() => {
@@ -274,6 +291,7 @@ export default function NetworkToolsPage() {
   }
 
   const tabs: Array<{ id: ToolTab; label: string; icon: typeof Link2 }> = [
+    { id: 'scanner', label: 'Scanner ao Vivo', icon: Terminal },
     { id: 'unshorten', label: 'Expansor de URL', icon: Link2 },
     { id: 'reverse-image', label: 'Busca Reversa', icon: ImageIcon },
     { id: 'ip', label: 'IP & ASN', icon: Network },
@@ -340,6 +358,196 @@ export default function NetworkToolsPage() {
           <div className="mt-5 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-300">
             {error}
           </div>
+        )}
+
+        {/* TAB 0: Scanner ao Vivo (OSINTsearch style SSE) */}
+        {tab === 'scanner' && (
+          <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 space-y-5">
+            <GuideBox
+              title="Scanner ao Vivo de Username"
+              text="Cole um apelido (@usuario), nome ou URL de perfil (ex: https://github.com/torvalds). O scanner normaliza automaticamente e verifica 29 plataformas em tempo real com matriz de status (# encontrado, : não encontrado, . aguardando)."
+            />
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!scanInput.trim() || scanRunning) return;
+                setScanRunning(true);
+                setError(null);
+                setScanItems([]);
+                setScanElapsed(0);
+                const startedAt = Date.now();
+                const timer = setInterval(() => {
+                  setScanElapsed(Number(((Date.now() - startedAt) / 1000).toFixed(1)));
+                }, 100);
+
+                const es = new EventSource(
+                  `/api/username-scan?q=${encodeURIComponent(scanInput.trim())}`
+                );
+                es.addEventListener('init', (ev) => {
+                  const data = JSON.parse((ev as MessageEvent).data) as {
+                    username: string;
+                    targets: Array<{ name: string; category: string }>;
+                  };
+                  setScanUsername(data.username);
+                  setScanItems(
+                    data.targets.map((t) => ({
+                      name: t.name,
+                      category: t.category,
+                      status: 'waiting',
+                    }))
+                  );
+                });
+                es.addEventListener('result', (ev) => {
+                  const r = JSON.parse((ev as MessageEvent).data) as {
+                    name: string;
+                    category: string;
+                    found: boolean;
+                    profileUrl?: string;
+                    subtitle?: string;
+                    avatarUrl?: string;
+                    score?: number;
+                  };
+                  setScanItems((prev) =>
+                    prev.map((item) =>
+                      item.name === r.name
+                        ? {
+                            ...item,
+                            status: r.found ? 'found' : 'not_found',
+                            profileUrl: r.profileUrl,
+                            subtitle: r.subtitle,
+                            avatarUrl: r.avatarUrl,
+                            score: r.score,
+                          }
+                        : item
+                    )
+                  );
+                });
+                es.addEventListener('done', () => {
+                  clearInterval(timer);
+                  setScanRunning(false);
+                  es.close();
+                });
+                es.onerror = () => {
+                  clearInterval(timer);
+                  setScanRunning(false);
+                  es.close();
+                };
+              }}
+              className="flex flex-col sm:flex-row gap-3"
+            >
+              <input
+                type="text"
+                value={scanInput}
+                onChange={(e) => setScanInput(e.target.value)}
+                placeholder="Ex: torvalds ou https://github.com/torvalds"
+                className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-sm font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setScanInput('torvalds')}
+                className="rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2.5 text-xs text-zinc-200"
+              >
+                Exemplo
+              </button>
+              <button
+                type="submit"
+                disabled={scanRunning}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-60"
+              >
+                {scanRunning && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {scanRunning ? 'Escaneando...' : 'Iniciar Scan'}
+              </button>
+            </form>
+
+            {scanItems.length > 0 && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-xs font-mono">
+                  <span>
+                    Alvo: <strong className="text-blue-400">@{scanUsername}</strong> •{' '}
+                    {scanItems.filter((i) => i.status !== 'waiting').length}/{scanItems.length}
+                  </span>
+                  <span>
+                    Encontrados:{' '}
+                    <strong className="text-emerald-400">
+                      {scanItems.filter((i) => i.status === 'found').length}
+                    </strong>{' '}
+                    • {scanElapsed}s
+                  </span>
+                </div>
+
+                {/* Status Matrix */}
+                <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-3 font-mono text-xs flex flex-wrap gap-1.5">
+                  {scanItems.map((i) => (
+                    <span
+                      key={i.name}
+                      title={`${i.name} (${i.category})`}
+                      className={`px-2 py-0.5 rounded border ${
+                        i.status === 'found'
+                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                          : i.status === 'not_found'
+                          ? 'border-zinc-800 bg-zinc-900 text-zinc-500'
+                          : 'border-blue-500/30 bg-blue-500/10 text-blue-300 animate-pulse'
+                      }`}
+                    >
+                      {i.status === 'found' ? '#' : i.status === 'not_found' ? ':' : '.'} {i.name}
+                    </span>
+                  ))}
+                </div>
+
+                {/* Ranked Found Results */}
+                {scanItems.some((i) => i.status === 'found') && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold text-zinc-300">
+                        Perfis Ranqueados por Relevância:
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => openInBoard('username', scanUsername)}
+                        className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-3.5 py-1 text-xs font-semibold text-white hover:bg-blue-500"
+                      >
+                        Abrir no Grafo <ArrowRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {scanItems
+                        .filter((i) => i.status === 'found')
+                        .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+                        .map((i) => (
+                          <a
+                            key={i.name}
+                            href={i.profileUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 hover:border-emerald-500/40 transition"
+                          >
+                            {i.avatarUrl && (
+                              <img
+                                src={i.avatarUrl}
+                                alt={i.name}
+                                className="h-9 w-9 rounded-full border border-zinc-700 object-cover"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-white">{i.name}</span>
+                                <span className="text-[10px] font-mono text-zinc-400">
+                                  {i.category}
+                                </span>
+                              </div>
+                              {i.subtitle && (
+                                <p className="text-[11px] text-zinc-400 truncate">{i.subtitle}</p>
+                              )}
+                            </div>
+                          </a>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
         )}
 
         {/* TAB 1: URL Unshortener */}
