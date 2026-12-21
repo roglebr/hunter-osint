@@ -92,6 +92,7 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
   const [showAddPanel, setShowAddPanel] = useState(initialBoard.nodes.length === 0);
   const [showHistoryPanel, setShowHistoryPanel] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
+  const [pendingInvestigateId, setPendingInvestigateId] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<{
     text: string;
     tone: 'info' | 'warn';
@@ -449,6 +450,7 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     setStarterValue('');
     setShowAddPanel(false);
     setSelectedNodeId(newNode.id);
+    setPendingInvestigateId(newNode.id);
   }
 
   async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -864,6 +866,15 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
   }
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId);
+
+  useEffect(() => {
+    if (!pendingInvestigateId) return;
+    if (nodes.some((n) => n.id === pendingInvestigateId)) {
+      const id = pendingInvestigateId;
+      setPendingInvestigateId(null);
+      handleInvestigateNode(id);
+    }
+  }, [pendingInvestigateId, nodes, handleInvestigateNode]);
 
   return (
     <div className="flex h-screen w-screen flex-col bg-zinc-950 text-zinc-100 overflow-hidden">

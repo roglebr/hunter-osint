@@ -394,6 +394,37 @@ export async function investigateName(rawInput: string, apiKeys?: UserApiKeys): 
   discoveries.push(...webName.discoveries);
   sourceSummary.push(...webName.sourceSummary);
 
+  // Busca pública de perfis no GitHub por nome
+  try {
+    const ghRes = await fetchWithRetry(
+      `https://api.github.com/search/users?q=${encodeURIComponent(name)}&per_page=2`,
+      {},
+      { timeoutMs: 3500, retries: 0 }
+    );
+    if (ghRes.ok) {
+      const gh = (await ghRes.json()) as {
+        items?: Array<{ login: string; html_url: string; avatar_url?: string }>;
+      };
+      if (gh.items?.length) {
+        sourceSummary.push('GitHub User Search');
+        for (const u of gh.items.slice(0, 2)) {
+          discoveries.push({
+            type: 'username',
+            label: `@${u.login}`,
+            value: u.login,
+            relation: 'Username no GitHub (por nome)',
+            avatarUrl: u.avatar_url,
+            source: 'GitHub API',
+            sourceUrl: u.html_url,
+            confidence: 'possível',
+          });
+        }
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
   // Cruzamento: nome como sócio (outras empresas, sanção, servidor)
   const crossings = await Promise.allSettled([
     partnerOtherCompanies([name], apiKeys),
