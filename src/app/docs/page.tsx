@@ -147,6 +147,18 @@ const GUIDES = [
     descEn:
       'New Chassis/VIN type: validates the 17 characters (no I/O/Q), checks the position-9 check digit, decodes the WMI (manufacturer/country, incl. Brazil 9B*), probable model year (position 10), plant and serial, with Senatran/recall/Sinesp pivots — the owner is never queried (LGPD); link it to the Plate node on the board. Expanding a domain reads SPF (policy -all/~all and includes), DMARC (_dmarc: p=none/quarantine/reject and rua), DKIM on common selectors and MX via public DNS, with an email-spoofing risk rating — missing DMARC or p=none raises a warning. Subdomains come from crt.sh certificates plus a 19-prefix wordlist (www, mail, admin, api, dev, staging, portal, vpn…) checked only via DNS, up to 30 nodes with the full list in details. Inspired by the VIN, SMTP Analysis and Subdomain Enumeration features of X-osint (GPL-3.0), reimplemented from scratch in TypeScript; no SMTP connection is made and no subdomain is visited.',
   },
+  {
+    titlePt:
+      'Ferramentas de Rede & Busca Reversa de Imagem (/tools — URL, dHash, DNS, Headers E-mail & MAC)',
+    titleEn:
+      'Network Tools & Reverse Image Search (/tools — URL, dHash, DNS, Email Headers & MAC)',
+    statusPt: 'Fase 1 (+ SerpApi opcional)',
+    statusEn: 'Phase 1 (+ optional SerpApi)',
+    descPt:
+      'Busca Reversa por URL (Google Lens, Yandex, Bing e TinEye automáticos + SerpApi opcional) e por arquivo local (SHA-256, dHash perceptual 64-bit, EXIF/GPS e OCR). Inclui Expansor de URL, Consulta DNS Rápida, Auditor de Segurança HTTP (HSTS/CSP), Analisador de Cabeçalhos de E-mail (SPF/DKIM/DMARC e rota Received) e Fabricante MAC (OUI).',
+    descEn:
+      'Reverse Image Search by URL (auto Google Lens, Yandex, Bing & TinEye + optional SerpApi) and local file (SHA-256, 64-bit perceptual dHash, EXIF/GPS & OCR). Includes URL Unshortener, Quick DNS Lookup, HTTP Security Audit (HSTS/CSP), Email Header Analyzer (SPF/DKIM/DMARC & Received hops), and MAC Vendor (OUI) lookup.',
+  },
 ];
 
 export default function DocsPage() {
