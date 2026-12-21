@@ -1,5 +1,4 @@
 import { DiscoveredEntity } from '../types';
-import { fetchWithTimeout } from './utils';
 import maigretData from './maigretSites.json';
 
 /**
@@ -48,11 +47,38 @@ const DATA = maigretData as unknown as {
 const JSON_ENGINES = new Set([
   'DiscourseJson', 'Mastodon', 'Lemmy', 'Misskey', 'PeerTube',
 ]);
-export const MAIGRET_BUDGET_MS = 28_000;
-const MAIGRET_CONCURRENCY = 48;
+export const MAIGRET_BUDGET_MS = 24_000;
+const MAIGRET_CONCURRENCY = 40;
 const MAX_LINKED_USERNAMES = 12;
 
 const enc = encodeURIComponent;
+
+/**
+ * Fetch com timeout cobrindo cabeçalhos E corpo. Sem isso, um corpo que
+ * trava segura o runner além do orçamento e a expansão inteira espera.
+ */
+async function fetchProbe(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<{ status: number; url: string; text: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'HunterOSINT/1.0 (+https://hunter-osint.vercel.app)',
+        ...((init.headers as Record<string, string>) ?? {}),
+      },
+    });
+    const text = (await res.text()).slice(0, 120_000);
+    return { status: res.status, url: res.url || url, text };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function fill(template: string, username: string, site: MaigretSite): string {
   return template
@@ -270,7 +296,7 @@ export async function investigateMaigret(
         init.headers = { 'Content-Type': 'application/json', ...init.headers };
       }
       verified++;
-      const res = await fetchWithTimeout(probeUrl, init, 2200);
+      const res = await fetchProbe(probeUrl, init, 2200);
 
       if (res.status === 404 || res.status === 410) return;
       if (
@@ -289,11 +315,12 @@ export async function investigateMaigret(
       let extracted: ExtractedProfile = { links: [] };
 
       if (checkType === 'status_code') {
-        if (res.ok) {
+        if (res.status >= 200 && res.status < 300) {
           exists = true;
           confidence = isJsonEngine ? 'confirmado' : 'provável';
           if (isJsonEngine) {
-            const json = await res.json().catch(() => null);
+            let json: unknown = null;
+            try { json = JSON.parse(res.text); } catch { /* corpo não-JSON */ }
             extracted = extractFromJson(site.engine, json, site.urlMain ?? profileUrl);
           }
         } else if (res.status === 403 && site.ignore403) {
@@ -303,15 +330,15 @@ export async function investigateMaigret(
       } else if (checkType === 'response_url') {
         const finalUrl = res.url || probeUrl;
         if (site.errorUrl && finalUrl.includes(site.errorUrl)) return;
-        exists = res.ok && finalUrl.toLowerCase().includes(username.toLowerCase());
+        exists = res.status >= 200 && res.status < 300 && finalUrl.toLowerCase().includes(username.toLowerCase());
         confidence = 'provável';
       } else {
         // message: presença/ausência/erros no corpo
-        if (!res.ok) {
+        if (res.status < 200 || res.status >= 300) {
           inconclusive++;
           return;
         }
-        const text = (await res.text()).slice(0, 120_000);
+        const text = res.text;
         if (site.errors) {
           for (const [needle, _reason] of Object.entries(site.errors)) {
             if (text.includes(needle)) {
