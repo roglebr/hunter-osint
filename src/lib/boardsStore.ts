@@ -109,3 +109,53 @@ export function deleteBoard(id: string, userId: string): InvestigationBoard[] {
   saveBoards(boards, userId);
   return boards;
 }
+
+export async function syncBoardsFromCloud(userId: string): Promise<{
+  boards: InvestigationBoard[];
+  storageMode: 'upstash' | 'local-only';
+}> {
+  const local = loadBoards(userId);
+  try {
+    const res = await fetch('/api/boards');
+    if (!res.ok) return { boards: local, storageMode: 'local-only' };
+    const data = (await res.json()) as {
+      boards: InvestigationBoard[] | null;
+      storageMode: 'upstash' | 'local-only';
+    };
+    if (data.storageMode !== 'upstash' || !data.boards) {
+      return { boards: local, storageMode: 'local-only' };
+    }
+    if (data.boards.length === 0 && local.length > 0) {
+      await fetch('/api/boards', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ boards: local }),
+      });
+      return { boards: local, storageMode: 'upstash' };
+    }
+    saveBoards(data.boards, userId);
+    return { boards: data.boards, storageMode: 'upstash' };
+  } catch {
+    return { boards: local, storageMode: 'local-only' };
+  }
+}
+
+export async function pushBoardToCloud(board: InvestigationBoard): Promise<void> {
+  try {
+    await fetch('/api/boards', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ board }),
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function deleteBoardFromCloud(id: string): Promise<void> {
+  try {
+    await fetch(`/api/boards?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+  } catch {
+    // Non-fatal
+  }
+}

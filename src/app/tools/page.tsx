@@ -25,7 +25,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
-import { upsertBoard } from '@/lib/boardsStore';
+import { pushBoardToCloud, upsertBoard } from '@/lib/boardsStore';
 import { EntityType, InvestigateResponse, InvestigationBoard } from '@/lib/types';
 import { useAuth } from '@/lib/useAuth';
 
@@ -280,6 +280,7 @@ export default function NetworkToolsPage() {
       edges: [],
     };
     upsertBoard(board, user.userId);
+    pushBoardToCloud(board);
     router.push(`/boards/${id}`);
   }
 

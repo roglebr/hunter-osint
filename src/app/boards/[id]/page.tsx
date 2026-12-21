@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { BoardWorkspace } from '@/components/BoardWorkspace';
-import { getBoardById, PUBLIC_DEMO_BOARD } from '@/lib/boardsStore';
+import { getBoardById, PUBLIC_DEMO_BOARD, syncBoardsFromCloud } from '@/lib/boardsStore';
 import { InvestigationBoard } from '@/lib/types';
 import { useAuth } from '@/lib/useAuth';
 
@@ -47,7 +47,13 @@ function BoardDetailContent() {
     }
 
     const found = getBoardById(id, user.userId);
-    setBoard(found ?? null);
+    if (found) {
+      setBoard(found);
+    } else {
+      syncBoardsFromCloud(user.userId).then(({ boards }) => {
+        setBoard(boards.find((b) => b.id === id) ?? null);
+      });
+    }
   }, [params?.id, user, loading, isDemoRoute, router]);
 
   if (loading || board === undefined) {

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
+  Cloud,
   FolderKanban,
   Plus,
   Search,
@@ -12,7 +13,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
-import { deleteBoard, loadBoards, upsertBoard } from '@/lib/boardsStore';
+import {
+  deleteBoard,
+  deleteBoardFromCloud,
+  loadBoards,
+  pushBoardToCloud,
+  syncBoardsFromCloud,
+  upsertBoard,
+} from '@/lib/boardsStore';
 import { ENTITY_CONFIG, STARTER_TYPES } from '@/lib/entityConfig';
 import { EntityType, InvestigationBoard } from '@/lib/types';
 import { useAuth } from '@/lib/useAuth';
@@ -21,6 +29,7 @@ export default function BoardsPage() {
   const router = useRouter();
   const { user, loading } = useAuth({ requireAuth: true });
   const [boards, setBoards] = useState<InvestigationBoard[]>([]);
+  const [storageMode, setStorageMode] = useState<'upstash' | 'local-only' | null>(null);
   const [search, setSearch] = useState('');
   const [showNewModal, setShowNewModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -30,6 +39,10 @@ export default function BoardsPage() {
   useEffect(() => {
     if (user?.userId) {
       setBoards(loadBoards(user.userId));
+      syncBoardsFromCloud(user.userId).then(({ boards: synced, storageMode: mode }) => {
+        setBoards(synced);
+        setStorageMode(mode);
+      });
     }
   }, [user?.userId]);
 
@@ -37,7 +50,7 @@ export default function BoardsPage() {
     b.title.toLowerCase().includes(search.toLowerCase())
   );
 
-  function handleCreateBoard(e: React.FormEvent) {
+  async function handleCreateBoard(e: React.FormEvent) {
     e.preventDefault();
     if (!user?.userId) return;
     const id = `board-${Date.now()}`;
@@ -76,12 +89,14 @@ export default function BoardsPage() {
     };
 
     upsertBoard(board, user.userId);
+    await pushBoardToCloud(board);
     router.push(`/boards/${id}`);
   }
 
   function handleDelete(id: string) {
     if (!user?.userId) return;
     setBoards(deleteBoard(id, user.userId));
+    deleteBoardFromCloud(id);
   }
 
   if (loading || !user) {
@@ -117,6 +132,24 @@ export default function BoardsPage() {
             Nova investigação
           </button>
         </div>
+
+        {storageMode && (
+          <div className="mt-5 rounded-xl border border-zinc-800 bg-zinc-900/50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-2 text-zinc-300">
+              <Cloud
+                className={`h-4 w-4 ${
+                  storageMode === 'upstash' ? 'text-emerald-400' : 'text-amber-400'
+                }`}
+              />
+              {storageMode === 'upstash'
+                ? 'Sincronização em nuvem ativa — seus quadros acompanham sua conta em qualquer navegador ou computador.'
+                : 'Modo local (este navegador) — para sincronizar entre navegadores/máquinas diferentes na Vercel, conecte o Upstash Redis gratuito em Storage → Upstash Redis.'}
+            </span>
+            <span className="rounded-full border border-zinc-700 bg-zinc-950 px-2.5 py-0.5 text-[10px] font-mono text-zinc-300">
+              {storageMode === 'upstash' ? 'CLOUD SYNC' : 'LOCAL ONLY'}
+            </span>
+          </div>
+        )}
 
         {/* Search */}
         <div className="mt-6 relative max-w-md">

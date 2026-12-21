@@ -39,7 +39,7 @@ import {
 import { EntityNode } from '@/components/EntityNode';
 import { parseImageExif } from '@/lib/osint/exifParser';
 import { loadUserApiKeys } from '@/lib/apiKeysStore';
-import { upsertBoard } from '@/lib/boardsStore';
+import { pushBoardToCloud, upsertBoard } from '@/lib/boardsStore';
 import { ENTITY_CONFIG, STARTER_TYPES } from '@/lib/entityConfig';
 import {
   EntityType,
@@ -134,16 +134,20 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
       animated: e.animated,
     }));
 
-    upsertBoard(
-      {
-        ...initialBoard,
-        title: boardTitle,
-        nodes: cleanNodes,
-        edges: cleanEdges,
-        history,
-      },
-      userId
-    );
+    const updatedBoard: InvestigationBoard = {
+      ...initialBoard,
+      title: boardTitle,
+      nodes: cleanNodes,
+      edges: cleanEdges,
+      history,
+    };
+
+    upsertBoard(updatedBoard, userId);
+
+    const timer = setTimeout(() => {
+      pushBoardToCloud(updatedBoard);
+    }, 700);
+    return () => clearTimeout(timer);
   }, [nodes, edges, history, boardTitle, initialBoard, userId]);
 
   const handleInvestigateNode = useCallback(
