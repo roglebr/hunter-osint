@@ -9,25 +9,26 @@ interface ScanTarget {
   category: PlatformCategory;
   url: (u: string) => string;
   mode: 'github' | 'reddit' | 'bluesky' | 'devto' | 'hn' | 'head';
+  rule?: RegExp;
 }
 
 const TARGETS: ScanTarget[] = [
-  { name: 'GitHub', category: 'Dev & Tech', url: (u) => `https://api.github.com/users/${u}`, mode: 'github' },
-  { name: 'GitLab', category: 'Dev & Tech', url: (u) => `https://gitlab.com/${u}`, mode: 'head' },
-  { name: 'Dev.to', category: 'Dev & Tech', url: (u) => `https://dev.to/api/users/by_username?url=${u}`, mode: 'devto' },
-  { name: 'HackerNews', category: 'Dev & Tech', url: (u) => `https://hacker-news.firebaseio.com/v0/user/${u}.json`, mode: 'hn' },
-  { name: 'PyPI', category: 'Dev & Tech', url: (u) => `https://pypi.org/user/${u}/`, mode: 'head' },
-  { name: 'npm', category: 'Dev & Tech', url: (u) => `https://www.npmjs.com/~${u}`, mode: 'head' },
-  { name: 'HuggingFace', category: 'Dev & Tech', url: (u) => `https://huggingface.co/${u}`, mode: 'head' },
-  { name: 'DockerHub', category: 'Dev & Tech', url: (u) => `https://hub.docker.com/u/${u}`, mode: 'head' },
+  { name: 'GitHub', category: 'Dev & Tech', url: (u) => `https://api.github.com/users/${u}`, mode: 'github', rule: /^[a-zA-Z0-9-]{1,39}$/ },
+  { name: 'GitLab', category: 'Dev & Tech', url: (u) => `https://gitlab.com/${u}`, mode: 'head', rule: /^[a-zA-Z0-9_.-]{2,40}$/ },
+  { name: 'Dev.to', category: 'Dev & Tech', url: (u) => `https://dev.to/api/users/by_username?url=${u}`, mode: 'devto', rule: /^[a-zA-Z0-9_]{2,30}$/ },
+  { name: 'HackerNews', category: 'Dev & Tech', url: (u) => `https://hacker-news.firebaseio.com/v0/user/${u}.json`, mode: 'hn', rule: /^[a-zA-Z0-9_-]{2,20}$/ },
+  { name: 'PyPI', category: 'Dev & Tech', url: (u) => `https://pypi.org/user/${u}/`, mode: 'head', rule: /^[a-zA-Z0-9._-]{2,40}$/ },
+  { name: 'npm', category: 'Dev & Tech', url: (u) => `https://www.npmjs.com/~${u}`, mode: 'head', rule: /^[a-zA-Z0-9._-]{2,40}$/ },
+  { name: 'HuggingFace', category: 'Dev & Tech', url: (u) => `https://huggingface.co/${u}`, mode: 'head', rule: /^[a-zA-Z0-9-]{2,40}$/ },
+  { name: 'DockerHub', category: 'Dev & Tech', url: (u) => `https://hub.docker.com/u/${u}`, mode: 'head', rule: /^[a-zA-Z0-9]{4,30}$/ },
   { name: 'CodePen', category: 'Dev & Tech', url: (u) => `https://codepen.io/${u}`, mode: 'head' },
   { name: 'Replit', category: 'Dev & Tech', url: (u) => `https://replit.com/@${u}`, mode: 'head' },
 
-  { name: 'Bluesky', category: 'Social', url: (u) => `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${u}.bsky.social`, mode: 'bluesky' },
-  { name: 'Reddit', category: 'Social', url: (u) => `https://www.reddit.com/user/${u}/about.json`, mode: 'reddit' },
-  { name: 'Telegram', category: 'Social', url: (u) => `https://t.me/${u}`, mode: 'head' },
-  { name: 'Mastodon.social', category: 'Social', url: (u) => `https://mastodon.social/@${u}`, mode: 'head' },
-  { name: 'Keybase', category: 'Social', url: (u) => `https://keybase.io/${u}`, mode: 'head' },
+  { name: 'Bluesky', category: 'Social', url: (u) => `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${u}.bsky.social`, mode: 'bluesky', rule: /^[a-zA-Z0-9-]{3,30}$/ },
+  { name: 'Reddit', category: 'Social', url: (u) => `https://www.reddit.com/user/${u}/about.json`, mode: 'reddit', rule: /^[a-zA-Z0-9_-]{3,20}$/ },
+  { name: 'Telegram', category: 'Social', url: (u) => `https://t.me/${u}`, mode: 'head', rule: /^[a-zA-Z0-9_]{5,32}$/ },
+  { name: 'Mastodon.social', category: 'Social', url: (u) => `https://mastodon.social/@${u}`, mode: 'head', rule: /^[a-zA-Z0-9_]{1,30}$/ },
+  { name: 'Keybase', category: 'Social', url: (u) => `https://keybase.io/${u}`, mode: 'head', rule: /^[a-zA-Z0-9_]{2,16}$/ },
 
   { name: 'Medium', category: 'Criadores', url: (u) => `https://medium.com/@${u}`, mode: 'head' },
   { name: 'Behance', category: 'Criadores', url: (u) => `https://www.behance.net/${u}`, mode: 'head' },
@@ -69,10 +70,16 @@ export async function GET(req: NextRequest) {
   }
 
   const rawQ = req.nextUrl.searchParams.get('q') || '';
+  const categoryFilter = req.nextUrl.searchParams.get('category') || 'All';
   const username = normalizeUsername(rawQ);
   if (!username) {
     return new Response('Missing q', { status: 400 });
   }
+
+  const activeTargets =
+    categoryFilter && categoryFilter !== 'All'
+      ? TARGETS.filter((t) => t.category === categoryFilter)
+      : TARGETS;
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -85,16 +92,25 @@ export async function GET(req: NextRequest) {
 
       send('init', {
         username,
-        total: TARGETS.length,
-        targets: TARGETS.map((t) => ({ name: t.name, category: t.category })),
+        total: activeTargets.length,
+        targets: activeTargets.map((t) => ({ name: t.name, category: t.category })),
       });
 
       const enc = encodeURIComponent(username);
       let idx = 0;
 
       const worker = async () => {
-        while (idx < TARGETS.length) {
-          const target = TARGETS[idx++];
+        while (idx < activeTargets.length) {
+          const target = activeTargets[idx++];
+          if (target.rule && !target.rule.test(username)) {
+            send('result', {
+              name: target.name,
+              category: target.category,
+              found: false,
+              invalidFormat: true,
+            });
+            continue;
+          }
           const checkUrl = target.url(enc);
           let found = false;
           let profileUrl = checkUrl;

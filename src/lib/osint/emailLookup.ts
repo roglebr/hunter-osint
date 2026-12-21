@@ -290,6 +290,41 @@ export async function investigateEmail(
 
   tasks.push(
     (async () => {
+      try {
+        const hrRes = await fetchWithRetry(
+          `https://cavalier.hudsonrock.com/api/json/v2/osint-tools/search-by-email?email=${encodeURIComponent(email)}`,
+          {},
+          { timeoutMs: 3500, retries: 0 }
+        );
+        if (hrRes.ok) {
+          const hr = (await hrRes.json()) as {
+            stealers?: Array<{ date_compromised?: string }>;
+          };
+          const count = hr.stealers?.length ?? 0;
+          if (count > 0) {
+            sourceSummary.push('Hudson Rock');
+            discoveries.push({
+              type: 'breach',
+              label: `Hudson Rock: ${count} ocorrência(s)`,
+              value: `Indicador de comprometimento (${count} registro(s))`,
+              relation: 'Exposição Hudson Rock (sem senhas)',
+              subtitle: hr.stealers?.[0]?.date_compromised
+                ? `Data: ${hr.stealers[0].date_compromised.slice(0, 10)}`
+                : undefined,
+              source: 'Hudson Rock OSINT',
+              sourceUrl: 'https://www.hudsonrock.com/threat-intelligence-cybercrime-tools',
+              confidence: 'confirmado',
+            });
+          }
+        }
+      } catch {
+        // Non-fatal
+      }
+    })()
+  );
+
+  tasks.push(
+    (async () => {
   // 8. XposedOrNot Breach Check (free public endpoint)
   try {
     const breachRes = await fetchWithRetry(

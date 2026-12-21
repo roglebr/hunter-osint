@@ -44,7 +44,7 @@ type ToolTab =
 interface ScanMatrixItem {
   name: string;
   category: string;
-  status: 'waiting' | 'found' | 'not_found';
+  status: 'waiting' | 'found' | 'not_found' | 'invalid_format';
   profileUrl?: string;
   subtitle?: string;
   avatarUrl?: string;
@@ -213,6 +213,8 @@ export default function NetworkToolsPage() {
   const imgFileRef = useRef<HTMLInputElement>(null);
 
   const [scanInput, setScanInput] = useState('');
+  const [scanCategory, setScanCategory] = useState<string>('All');
+  const [scanVariations, setScanVariations] = useState<string[]>([]);
   const [scanRunning, setScanRunning] = useState(false);
   const [scanItems, setScanItems] = useState<ScanMatrixItem[]>([]);
   const [scanElapsed, setScanElapsed] = useState(0);
@@ -391,8 +393,25 @@ export default function NetworkToolsPage() {
           <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 space-y-5">
             <GuideBox
               title="Scanner ao Vivo de Username"
-              text="Cole um apelido (@usuario), nome ou URL de perfil (ex: https://github.com/torvalds). O scanner normaliza automaticamente e verifica 29 plataformas em tempo real com matriz de status (# encontrado, : não encontrado, . aguardando)."
+              text="Cole um apelido (@usuario), nome ou URL de perfil (ex: https://github.com/torvalds). Filtre por categoria, gere variações/permutações e acompanhe em tempo real (# encontrado, : não encontrado, ~ formato inválido, . aguardando)."
             />
+
+            <div className="flex flex-wrap gap-1.5">
+              {['All', 'Social', 'Dev & Tech', 'Criadores', 'Games', 'Links'].map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setScanCategory(cat)}
+                  className={`rounded-full border px-3 py-1 text-[11px] font-medium transition ${
+                    scanCategory === cat
+                      ? 'border-blue-500/50 bg-blue-600/20 text-blue-300'
+                      : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {cat === 'All' ? 'Todas Categorias' : cat}
+                </button>
+              ))}
+            </div>
 
             <form
               onSubmit={(e) => {
@@ -408,7 +427,7 @@ export default function NetworkToolsPage() {
                 }, 100);
 
                 const es = new EventSource(
-                  `/api/username-scan?q=${encodeURIComponent(scanInput.trim())}`
+                  `/api/username-scan?q=${encodeURIComponent(scanInput.trim())}&category=${encodeURIComponent(scanCategory)}`
                 );
                 es.addEventListener('init', (ev) => {
                   const data = JSON.parse((ev as MessageEvent).data) as {
@@ -429,6 +448,7 @@ export default function NetworkToolsPage() {
                     name: string;
                     category: string;
                     found: boolean;
+                    invalidFormat?: boolean;
                     profileUrl?: string;
                     subtitle?: string;
                     avatarUrl?: string;
@@ -439,7 +459,11 @@ export default function NetworkToolsPage() {
                       item.name === r.name
                         ? {
                             ...item,
-                            status: r.found ? 'found' : 'not_found',
+                            status: r.invalidFormat
+                              ? 'invalid_format'
+                              : r.found
+                              ? 'found'
+                              : 'not_found',
                             profileUrl: r.profileUrl,
                             subtitle: r.subtitle,
                             avatarUrl: r.avatarUrl,
@@ -471,6 +495,25 @@ export default function NetworkToolsPage() {
               />
               <button
                 type="button"
+                onClick={() => {
+                  const base = scanInput.trim().replace(/^@/, '') || 'torvalds';
+                  setScanInput(base);
+                  setScanVariations([
+                    `${base}_`,
+                    `_${base}`,
+                    `${base}.br`,
+                    `${base}_br`,
+                    `${base}_dev`,
+                    `${base}01`,
+                    `real${base}`,
+                  ]);
+                }}
+                className="rounded-xl border border-purple-500/40 bg-purple-600/15 px-3.5 py-2.5 text-xs text-purple-200 hover:bg-purple-600/25"
+              >
+                Gerar Variações
+              </button>
+              <button
+                type="button"
                 onClick={() => setScanInput('torvalds')}
                 className="rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2.5 text-xs text-zinc-200"
               >
@@ -485,6 +528,22 @@ export default function NetworkToolsPage() {
                 {scanRunning ? 'Escaneando...' : 'Iniciar Scan'}
               </button>
             </form>
+
+            {scanVariations.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-zinc-400">Permutações:</span>
+                {scanVariations.map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setScanInput(v)}
+                    className="rounded-full border border-zinc-700 bg-zinc-950 px-2.5 py-0.5 font-mono text-zinc-300 hover:border-blue-500/40 hover:text-white"
+                  >
+                    @{v}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {scanItems.length > 0 && (
               <div className="space-y-4">
@@ -511,12 +570,21 @@ export default function NetworkToolsPage() {
                       className={`px-2 py-0.5 rounded border ${
                         i.status === 'found'
                           ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                          : i.status === 'invalid_format'
+                          ? 'border-amber-500/30 bg-amber-500/10 text-amber-300/80'
                           : i.status === 'not_found'
                           ? 'border-zinc-800 bg-zinc-900 text-zinc-500'
                           : 'border-blue-500/30 bg-blue-500/10 text-blue-300 animate-pulse'
                       }`}
                     >
-                      {i.status === 'found' ? '#' : i.status === 'not_found' ? ':' : '.'} {i.name}
+                      {i.status === 'found'
+                        ? '#'
+                        : i.status === 'invalid_format'
+                        ? '~'
+                        : i.status === 'not_found'
+                        ? ':'
+                        : '.'}{' '}
+                      {i.name}
                     </span>
                   ))}
                 </div>

@@ -55,6 +55,7 @@ export async function GET(req: NextRequest) {
     'Duolingo',
     'Unavatar',
     'XposedOrNot',
+    'Hudson Rock',
     ...(serverKeys.hibpKey ? ['Have I Been Pwned'] : []),
   ];
 
@@ -263,6 +264,31 @@ export async function GET(req: NextRequest) {
             // ignore
           }
           send('check', { name: 'XposedOrNot', registered: found });
+        })(),
+
+        // 6b. Hudson Rock OSINT (apenas indicador/data, sem senhas)
+        (async () => {
+          let found = false;
+          try {
+            const r = await fetchWithRetry(
+              `https://cavalier.hudsonrock.com/api/json/v2/osint-tools/search-by-email?email=${encodeURIComponent(email)}`,
+              {},
+              { timeoutMs: 3500, retries: 0 }
+            );
+            if (r.ok) {
+              const j = (await r.json()) as {
+                stealers?: Array<{ date_compromised?: string }>;
+              };
+              const count = j.stealers?.length ?? 0;
+              if (count > 0) {
+                found = true;
+                breaches.push(`Hudson Rock (${count} registro(s))`);
+              }
+            }
+          } catch {
+            // ignore
+          }
+          send('check', { name: 'Hudson Rock', registered: found });
         })(),
 
         // 7. HIBP (if configured)
