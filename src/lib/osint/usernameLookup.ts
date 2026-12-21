@@ -1,6 +1,7 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchJson, fetchWithRetry, fetchWithTimeout } from './utils';
 import { webSearch } from './webSearch';
+import { investigateMaigret, MAX_LINKED_USERNAMES } from './maigret';
 
 /**
  * Username → redes sociais vinculadas (só fontes públicas/gratuitas):
@@ -14,6 +15,9 @@ import { webSearch } from './webSearch';
  *    404 = não existe; bloqueio/redirect p/ login = inconclusivo (nunca afirma).
  * 3. WhatsMyName oficial completo (só checks confiáveis), com orçamento de
  *    tempo e concorrência limitada p/ serverless.
+ * 3b. Maigret (banco de sites filtrado: ranqueados + brasileiros +
+ *    engines JSON do fediverso/Discourse), em paralelo ao WhatsMyName,
+ *    com extração de perfil e usernames ligados (rel=me/sameAs).
  * 4. Busca web exata (chave do usuário) + pivôs Google/Bing e variantes
  *    do username como sugestões separadas (nunca misturadas aos confirmados).
  */
@@ -594,7 +598,10 @@ export async function investigateUsername(
 
   await Promise.allSettled([...apiTasks, ...profileTasks.map((t) => t())]);
 
-  // ---- 3. WhatsMyName completo com orçamento ----
+  // ---- 3. WhatsMyName + Maigret em paralelo, com orçamento ----
+  const maigretPromise = investigateMaigret(username, new Set(seenNetworks)).catch(
+    () => null
+  );
   const wmnSites = await wmnSitesPromise;
   const found: Array<{ name: string; url: string; cat: string }> = [];
   let wmnInconclusive = 0;
@@ -648,6 +655,66 @@ export async function investigateUsername(
   }
   if (found.length > wmnAdded && discoveries.filter((d) => d.type === 'social').length >= MAX_SOCIAL_NODES) {
     warnings.push(`Teto de ${MAX_SOCIAL_NODES} nós sociais atingido; lista completa em updatedDetails.whatsMyNameEncontrados.`);
+  }
+
+  // ---- 3b. Maigret: banco filtrado + engines JSON + extração ----
+  const maigret = await maigretPromise;
+  if (maigret) {
+    let maigretAdded = 0;
+    let linkedAdded = 0;
+    for (const item of maigret.found) {
+      if (discoveries.filter((d) => d.type === 'social').length >= MAX_SOCIAL_NODES) break;
+      const before = discoveries.length;
+      addSocial(item.entity);
+      if (discoveries.length > before) {
+        maigretAdded++;
+        const bio = item.entity.details?.bio;
+        if (typeof bio === 'string') {
+          extractBioEntities(bio, item.entity.networkKey, item.entity.value);
+        }
+        for (const linked of item.linkedUsernames) {
+          if (linkedAdded >= MAX_LINKED_USERNAMES) break;
+          const key = `user:${linked.username.toLowerCase()}`;
+          if (seenBioEntities.has(key)) continue;
+          seenBioEntities.add(key);
+          linkedAdded++;
+          discoveries.push({
+            type: 'username',
+            label: `@${linked.username}`,
+            value: linked.username,
+            relation: `Username ligado no perfil (${linked.from})`,
+            subtitle: 'Expandir para verificar se é a mesma pessoa',
+            source: 'Maigret (extração de perfil)',
+            sourceUrl: linked.url,
+            confidence: 'provável',
+          });
+        }
+      }
+    }
+    if (maigret.found.length > 0) {
+      sourceSummary.push(`Maigret (${maigret.found.length} contas)`);
+    }
+    updatedDetails.maigretVerificados = maigret.verified;
+    updatedDetails.maigretTotal = maigret.total;
+    updatedDetails.maigretEncontrados =
+      maigret.found.map((f) => f.entity.label.split(':')[0]).join(', ') || null;
+    if (maigret.verified < maigret.total) {
+      warnings.push(
+        `Maigret: ${maigret.verified} de ${maigret.total} sites verificados dentro do orçamento de tempo (prioridade: brasileiros e mais acessados).`
+      );
+    }
+    if (maigret.inconclusive > 0) {
+      warnings.push(
+        `Maigret: ${maigret.inconclusive} sites inconclusivos (bloqueio/login/timeout, não significa ausência).`
+      );
+    }
+    if (maigret.found.length > maigretAdded && discoveries.filter((d) => d.type === 'social').length >= MAX_SOCIAL_NODES) {
+      warnings.push(
+        `Teto de ${MAX_SOCIAL_NODES} nós sociais atingido; lista completa do Maigret em updatedDetails.maigretEncontrados.`
+      );
+    }
+  } else {
+    warnings.push('Maigret indisponível nesta expansão.');
   }
 
   // ---- 4. Busca web exata + pivôs ----
