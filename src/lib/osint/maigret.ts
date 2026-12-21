@@ -48,7 +48,7 @@ const JSON_ENGINES = new Set([
   'DiscourseJson', 'Mastodon', 'Lemmy', 'Misskey', 'PeerTube',
 ]);
 export const MAIGRET_BUDGET_MS = 24_000;
-const MAIGRET_CONCURRENCY = 40;
+const MAIGRET_CONCURRENCY = 64;
 const MAX_LINKED_USERNAMES = 12;
 
 const enc = encodeURIComponent;
@@ -296,7 +296,7 @@ export async function investigateMaigret(
         init.headers = { 'Content-Type': 'application/json', ...init.headers };
       }
       verified++;
-      const res = await fetchProbe(probeUrl, init, 2200);
+      const res = await fetchProbe(probeUrl, init, 1600);
 
       if (res.status === 404 || res.status === 410) return;
       if (

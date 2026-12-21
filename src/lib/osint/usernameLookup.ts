@@ -599,10 +599,14 @@ export async function investigateUsername(
   await Promise.allSettled([...apiTasks, ...profileTasks.map((t) => t())]);
 
   // ---- 3. WhatsMyName + Maigret em paralelo, com orçamento ----
-  const maigretPromise = investigateMaigret(username, new Set(seenNetworks)).catch(
+  const wmnSites = await wmnSitesPromise;
+  // Maigret pula redes já cobertas pelas APIs/checagem direta/WhatsMyName:
+  // o orçamento vai para sites novos (brasileiros, instâncias, ranqueados).
+  const maigretSkip = new Set(seenNetworks);
+  for (const site of wmnSites) maigretSkip.add(site.name.toLowerCase().trim());
+  const maigretPromise = investigateMaigret(username, maigretSkip).catch(
     () => null
   );
-  const wmnSites = await wmnSitesPromise;
   const found: Array<{ name: string; url: string; cat: string }> = [];
   let wmnInconclusive = 0;
   const wmnDeadline = Math.min(deadline, Date.now() + WMN_BUDGET_MS);
