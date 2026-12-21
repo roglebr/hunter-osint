@@ -11,6 +11,7 @@ import { fetchJson, normalizeDomain } from './utils';
 const DKIM_SELECTORS = [
   'google', 'default', 'selector1', 'selector2', 'k1', 'mail',
   'dkim', 's1', 's2', 'mandrill', 'sendgrid', 'amazonses',
+  'pro', // UOL Host (ex.: pro._domainkey via CNAME para uhserver.com)
 ];
 
 interface DohAnswer {
