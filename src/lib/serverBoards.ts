@@ -1,8 +1,9 @@
 import { InvestigationBoard } from './types';
 
 function getRedisConfig(): { url: string; token: string } | null {
-  const url =
-    process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const url = (
+    process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL
+  )?.replace(/\/+$/, '');
   const token =
     process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
   if (url && token) return { url, token };
@@ -19,18 +20,24 @@ export async function getCloudBoards(userId: string): Promise<{
   }
 
   try {
-    const res = await fetch(
-      `${redis.url}/get/hunter_boards_${encodeURIComponent(userId)}`,
-      {
-        headers: { Authorization: `Bearer ${redis.token}` },
-      }
-    );
+    const res = await fetch(redis.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${redis.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(['GET', `hunter_boards_${userId}`]),
+      cache: 'no-store',
+    });
     if (res.ok) {
       const json = (await res.json()) as { result?: string | null };
       if (!json.result) return { boards: [], storageMode: 'upstash' };
-      const parsed = JSON.parse(json.result) as InvestigationBoard[];
+      let parsed: unknown = JSON.parse(json.result);
+      if (typeof parsed === 'string') {
+        parsed = JSON.parse(parsed);
+      }
       return {
-        boards: Array.isArray(parsed) ? parsed : [],
+        boards: Array.isArray(parsed) ? (parsed as InvestigationBoard[]) : [],
         storageMode: 'upstash',
       };
     }
@@ -48,17 +55,15 @@ export async function saveCloudBoards(
   if (!redis) return 'local-only';
 
   try {
-    const res = await fetch(
-      `${redis.url}/set/hunter_boards_${encodeURIComponent(userId)}`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${redis.token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(JSON.stringify(boards)),
-      }
-    );
+    const res = await fetch(redis.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${redis.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(['SET', `hunter_boards_${userId}`, JSON.stringify(boards)]),
+      cache: 'no-store',
+    });
     if (res.ok) return 'upstash';
   } catch {
     // Fallback

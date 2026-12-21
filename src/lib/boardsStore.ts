@@ -116,7 +116,7 @@ export async function syncBoardsFromCloud(userId: string): Promise<{
 }> {
   const local = loadBoards(userId);
   try {
-    const res = await fetch('/api/boards');
+    const res = await fetch('/api/boards', { cache: 'no-store' });
     if (!res.ok) return { boards: local, storageMode: 'local-only' };
     const data = (await res.json()) as {
       boards: InvestigationBoard[] | null;

@@ -42,8 +42,9 @@ export function decryptKeys(token: string | undefined): UserApiKeys {
 }
 
 function getRedisConfig(): { url: string; token: string } | null {
-  const url =
-    process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const url = (
+    process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL
+  )?.replace(/\/+$/, '');
   const token =
     process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
   if (url && token) return { url, token };
@@ -57,11 +58,14 @@ export async function getCloudKeys(userId: string): Promise<{
   const redis = getRedisConfig();
   if (redis) {
     try {
-      const url = `${redis.url}/get/hunter_keys_${encodeURIComponent(userId)}`;
-      const res = await fetch(url, {
+      const res = await fetch(redis.url, {
+        method: 'POST',
         headers: {
           Authorization: `Bearer ${redis.token}`,
+          'Content-Type': 'application/json',
         },
+        body: JSON.stringify(['GET', `hunter_keys_${userId}`]),
+        cache: 'no-store',
       });
       if (res.ok) {
         const json = (await res.json()) as { result?: string | null };
@@ -88,14 +92,14 @@ export async function saveCloudKeys(
   const redis = getRedisConfig();
   if (redis) {
     try {
-      const url = `${redis.url}/set/hunter_keys_${encodeURIComponent(userId)}`;
-      const res = await fetch(url, {
+      const res = await fetch(redis.url, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${redis.token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(encrypted),
+        body: JSON.stringify(['SET', `hunter_keys_${userId}`, encrypted]),
+        cache: 'no-store',
       });
       if (res.ok) return 'upstash';
     } catch {
