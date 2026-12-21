@@ -1,4 +1,5 @@
 import { DiscoveredEntity } from '../types';
+import { getPersistentValue, setPersistentValue } from './cache';
 import maigretData from './maigretSites.json';
 
 /**
@@ -115,6 +116,12 @@ export interface MaigretResult {
   total: number;
   inconclusive: number;
   skippedRegex: number;
+  /** Posição inicial desta expansão na fila ordenada por prioridade. */
+  queueOffset: number;
+  /** Sites já cobertos no ciclo atual (acumulado entre expansões). */
+  coveredInCycle: number;
+  /** True quando o ciclo fechou a base inteira. */
+  cycleComplete: boolean;
 }
 
 interface ExtractedProfile {
@@ -254,10 +261,31 @@ export async function investigateMaigret(
   username: string,
   alreadyFoundNetworks: Set<string>
 ): Promise<MaigretResult> {
-  const entries = Object.entries(DATA.sites)
+  const sorted = Object.entries(DATA.sites)
     .map(([name, raw]) => resolveSite(name, raw))
     .filter((s) => s.url || s.urlProbe)
     .sort((a, b) => priority(a) - priority(b));
+
+  // Rotação da fila: cada expansão começa onde a anterior parou (estado
+  // por username, TTL 7 dias), dando a volta ao fim da base. Assim,
+  // expansões repetidas cobrem os 5.677 sites em vez de rechecar sempre
+  // o começo da fila. Primeira expansão começa do topo (prioridade).
+  const queueKey = `maigret_queue_${username.toLowerCase()}`;
+  let queueOffset = 0;
+  let coveredBefore = 0;
+  try {
+    const rawState = await getPersistentValue(queueKey);
+    if (rawState) {
+      const state = JSON.parse(rawState) as { offset?: number; covered?: number };
+      if (typeof state.offset === 'number') {
+        queueOffset = ((state.offset % sorted.length) + sorted.length) % sorted.length;
+      }
+      if (typeof state.covered === 'number') coveredBefore = state.covered;
+    }
+  } catch {
+    // estado ilegível: recomeça do topo
+  }
+  const entries = [...sorted.slice(queueOffset), ...sorted.slice(0, queueOffset)];
 
   const found: MaigretResult['found'] = [];
   let verified = 0;
@@ -419,12 +447,29 @@ export async function investigateMaigret(
 
   found.sort((a, b) => a.prio - b.prio);
 
+  const consumed = Math.min(idx, entries.length);
+  const coveredInCycle = Math.min(entries.length, coveredBefore + consumed);
+  const cycleComplete = coveredInCycle >= entries.length;
+  const nextOffset = cycleComplete ? 0 : (queueOffset + consumed) % entries.length;
+  await setPersistentValue(
+    queueKey,
+    JSON.stringify({
+      offset: nextOffset,
+      covered: cycleComplete ? 0 : coveredInCycle,
+      updatedAt: new Date().toISOString(),
+    }),
+    7 * 24 * 60 * 60 * 1000
+  ).catch(() => undefined);
+
   return {
     found: found.slice(0, 400),
     verified,
     total: entries.length,
     inconclusive,
     skippedRegex,
+    queueOffset,
+    coveredInCycle,
+    cycleComplete,
   };
 }
 

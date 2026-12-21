@@ -700,11 +700,17 @@ export async function investigateUsername(
     }
     updatedDetails.maigretVerificados = maigret.verified;
     updatedDetails.maigretTotal = maigret.total;
+    updatedDetails.maigretCoberturaAcumulada = maigret.coveredInCycle;
+    updatedDetails.maigretFilaPosicao = maigret.queueOffset;
     updatedDetails.maigretEncontrados =
       maigret.found.map((f) => f.entity.label.split(':')[0]).join(', ') || null;
-    if (maigret.verified < maigret.total) {
+    if (maigret.cycleComplete) {
       warnings.push(
-        `Maigret: ${maigret.verified} de ${maigret.total} sites verificados dentro do orçamento de tempo (prioridade: brasileiros e mais acessados).`
+        `Maigret: base completa coberta neste ciclo (${maigret.total} sites). A próxima expansão recomeça do topo da fila.`
+      );
+    } else if (maigret.verified < maigret.total) {
+      warnings.push(
+        `Maigret: ${maigret.verified} sites verificados nesta expansão; cobertura acumulada do ciclo ${maigret.coveredInCycle} de ${maigret.total}. Expanda de novo (após ~1 min) para continuar de onde parou.`
       );
     }
     if (maigret.inconclusive > 0) {

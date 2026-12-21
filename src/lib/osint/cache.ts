@@ -126,3 +126,57 @@ export async function setCachedInvestigationPersistent(
     // cache persistente é best-effort
   }
 }
+
+/**
+ * KV genérico persistente (memória + Upstash quando configurado), para
+ * estado pequeno entre expansões — ex.: posição da fila do Maigret por
+ * username. Best-effort: falha vira miss silencioso.
+ */
+const kvMap: Map<string, { expiresAt: number; value: string }> =
+  (globalThis as unknown as { __hunterKv?: Map<string, { expiresAt: number; value: string }> })
+    .__hunterKv ?? new Map();
+(globalThis as unknown as { __hunterKv?: typeof kvMap }).__hunterKv = kvMap;
+
+export async function getPersistentValue(key: string): Promise<string | null> {
+  const mem = kvMap.get(key);
+  if (mem && Date.now() < mem.expiresAt) return mem.value;
+  const cfg = upstashConfig();
+  if (!cfg) return null;
+  try {
+    const res = await fetch(`${cfg.url}/get/${encodeURIComponent(`hunter_kv_${key}`)}`, {
+      headers: { Authorization: `Bearer ${cfg.token}` },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { result?: string | null };
+    if (!json.result) return null;
+    kvMap.set(key, { expiresAt: Date.now() + CACHE_TTL_MS, value: json.result });
+    return json.result;
+  } catch {
+    return null;
+  }
+}
+
+export async function setPersistentValue(
+  key: string,
+  value: string,
+  ttlMs: number = CACHE_TTL_MS
+): Promise<void> {
+  kvMap.set(key, { expiresAt: Date.now() + ttlMs, value });
+  const cfg = upstashConfig();
+  if (!cfg) return;
+  try {
+    const ttlSec = Math.max(60, Math.floor(ttlMs / 1000));
+    await fetch(`${cfg.url}/set/${encodeURIComponent(`hunter_kv_${key}`)}/EX/${ttlSec}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(value),
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch {
+    // best-effort
+  }
+}
