@@ -31,6 +31,7 @@ import { useAuth } from '@/lib/useAuth';
 
 type ToolTab =
   | 'scanner'
+  | 'email-osint'
   | 'unshorten'
   | 'reverse-image'
   | 'ip'
@@ -217,6 +218,29 @@ export default function NetworkToolsPage() {
   const [scanElapsed, setScanElapsed] = useState(0);
   const [scanUsername, setScanUsername] = useState('');
 
+  const [emailScanInput, setEmailScanInput] = useState('');
+  const [emailScanRunning, setEmailScanRunning] = useState(false);
+  const [emailChecks, setEmailChecks] = useState<
+    Array<{ name: string; status: 'waiting' | 'registered' | 'not_found'; detail?: string }>
+  >([]);
+  const [emailAccounts, setEmailAccounts] = useState<
+    Array<{ platform: string; username?: string; displayName?: string; url?: string; avatarUrl?: string }>
+  >([]);
+  const [emailSummary, setEmailSummary] = useState<{
+    email: string;
+    accountsFound: number;
+    breachCount: number;
+    breaches: string[];
+    mxValid: boolean;
+    hasSpf: boolean;
+    hasDmarc: boolean;
+    isDisposable: boolean;
+    isCorporate: boolean;
+    riskLevel: 'Baixo' | 'Moderado' | 'Alto';
+    riskReasons: string[];
+    namesFound: string[];
+  } | null>(null);
+
   const [myIp, setMyIp] = useState<MyIpInfo | null>(null);
 
   useEffect(() => {
@@ -292,6 +316,7 @@ export default function NetworkToolsPage() {
 
   const tabs: Array<{ id: ToolTab; label: string; icon: typeof Link2 }> = [
     { id: 'scanner', label: 'Scanner ao Vivo', icon: Terminal },
+    { id: 'email-osint', label: 'EmailOSINT', icon: Mail },
     { id: 'unshorten', label: 'Expansor de URL', icon: Link2 },
     { id: 'reverse-image', label: 'Busca Reversa', icon: ImageIcon },
     { id: 'ip', label: 'IP & ASN', icon: Network },
@@ -546,6 +571,230 @@ export default function NetworkToolsPage() {
                   </div>
                 )}
               </div>
+            )}
+          </section>
+        )}
+
+        {/* TAB 0B: EmailOSINT Reverse Lookup */}
+        {tab === 'email-osint' && (
+          <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 space-y-5">
+            <GuideBox
+              title="EmailOSINT (Lookup Reverso em Tempo Real)"
+              text="Consulta em paralelo DNS (MX/SPF/DMARC), detecção de e-mail descartável, Gravatar, GitHub, Duolingo, Unavatar e vazamentos públicos (XposedOrNot + HIBP opcional, sem senhas), calculando o nível de risco automaticamente."
+            />
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!emailScanInput.trim() || emailScanRunning) return;
+                setEmailScanRunning(true);
+                setError(null);
+                setEmailChecks([]);
+                setEmailAccounts([]);
+                setEmailSummary(null);
+
+                const es = new EventSource(
+                  `/api/email-scan?email=${encodeURIComponent(emailScanInput.trim())}`
+                );
+                es.addEventListener('init', (ev) => {
+                  const data = JSON.parse((ev as MessageEvent).data) as { checks: string[] };
+                  setEmailChecks(
+                    data.checks.map((name) => ({ name, status: 'waiting' }))
+                  );
+                });
+                es.addEventListener('check', (ev) => {
+                  const c = JSON.parse((ev as MessageEvent).data) as {
+                    name: string;
+                    registered: boolean;
+                    detail?: string;
+                  };
+                  setEmailChecks((prev) =>
+                    prev.map((item) =>
+                      item.name === c.name
+                        ? {
+                            ...item,
+                            status: c.registered ? 'registered' : 'not_found',
+                            detail: c.detail,
+                          }
+                        : item
+                    )
+                  );
+                });
+                es.addEventListener('account', (ev) => {
+                  const acc = JSON.parse((ev as MessageEvent).data);
+                  setEmailAccounts((prev) => [...prev, acc]);
+                });
+                es.addEventListener('summary', (ev) => {
+                  setEmailSummary(JSON.parse((ev as MessageEvent).data));
+                });
+                es.addEventListener('done', () => {
+                  setEmailScanRunning(false);
+                  es.close();
+                });
+                es.onerror = () => {
+                  setEmailScanRunning(false);
+                  es.close();
+                };
+              }}
+              className="space-y-3"
+            >
+              <div className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="email"
+                  value={emailScanInput}
+                  onChange={(e) => setEmailScanInput(e.target.value)}
+                  placeholder="Ex: contato@registro.br"
+                  className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-sm font-mono text-white placeholder:text-zinc-600 focus:border-blue-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={emailScanRunning}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-60"
+                >
+                  {emailScanRunning && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {emailScanRunning ? 'Analisando...' : 'Investigar E-mail'}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2 text-[11px]">
+                <span className="text-zinc-500">Exemplos:</span>
+                {[
+                  'torvalds@linux-foundation.org',
+                  'contato@registro.br',
+                  'teste@mailinator.com',
+                ].map((ex) => (
+                  <button
+                    key={ex}
+                    type="button"
+                    onClick={() => setEmailScanInput(ex)}
+                    className="rounded-full border border-zinc-700 bg-zinc-800 px-2.5 py-0.5 font-mono text-zinc-300 hover:text-white"
+                  >
+                    {ex}
+                  </button>
+                ))}
+              </div>
+            </form>
+
+            {emailSummary && (
+              <div className="space-y-4">
+                {/* Risk Summary Card */}
+                <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-zinc-400">
+                      Resumo de Risco — <span className="font-mono text-white">{emailSummary.email}</span>
+                    </p>
+                    <p className="text-xs text-zinc-400 mt-1">
+                      {emailSummary.riskReasons.length > 0
+                        ? emailSummary.riskReasons.join(' • ')
+                        : 'Nenhum indicador de risco elevado detectado.'}
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-bold uppercase ${
+                      emailSummary.riskLevel === 'Alto'
+                        ? 'bg-red-500/20 text-red-300 border border-red-500/40'
+                        : emailSummary.riskLevel === 'Moderado'
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                    }`}
+                  >
+                    Risco {emailSummary.riskLevel}
+                  </span>
+                </div>
+
+                {/* 3 KPIs */}
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
+                    <p className="text-[11px] text-zinc-500 uppercase">Contas Encontradas</p>
+                    <p className="mt-1 font-mono text-2xl text-blue-400">
+                      {emailSummary.accountsFound}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
+                    <p className="text-[11px] text-zinc-500 uppercase">Vazamentos Públicos</p>
+                    <p className="mt-1 font-mono text-2xl text-amber-400">
+                      {emailSummary.breachCount}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
+                    <p className="text-[11px] text-zinc-500 uppercase">Tipo & MX</p>
+                    <p className="mt-1 text-sm font-semibold text-white">
+                      {emailSummary.isDisposable
+                        ? 'Descartável'
+                        : emailSummary.isCorporate
+                        ? 'Corporativo'
+                        : 'Provedor Gratuito'}{' '}
+                      • MX {emailSummary.mxValid ? 'OK' : 'Ausente'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {emailChecks.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {emailChecks.map((c) => (
+                  <span
+                    key={c.name}
+                    title={c.detail}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-mono ${
+                      c.status === 'registered'
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                        : c.status === 'not_found'
+                        ? 'border-zinc-800 bg-zinc-950 text-zinc-500'
+                        : 'border-blue-500/30 bg-blue-500/10 text-blue-300 animate-pulse'
+                    }`}
+                  >
+                    {c.status === 'registered' ? '#' : c.status === 'not_found' ? ':' : '.'} {c.name}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {emailAccounts.length > 0 && (
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {emailAccounts.map((acc, i) => (
+                  <a
+                    key={i}
+                    href={acc.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 hover:border-blue-500/40"
+                  >
+                    {acc.avatarUrl && (
+                      <img
+                        src={acc.avatarUrl}
+                        alt={acc.platform}
+                        className="h-9 w-9 rounded-full border border-zinc-700 object-cover"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white">{acc.platform}</p>
+                      <p className="text-[11px] font-mono text-zinc-400 truncate">
+                        {acc.displayName || acc.username}
+                      </p>
+                    </div>
+                  </a>
+                ))}
+              </div>
+            )}
+
+            {emailSummary && emailSummary.breaches.length > 0 && (
+              <div className="rounded-xl border border-red-500/30 bg-red-500/5 p-4 text-xs">
+                <p className="font-semibold text-red-300 mb-1.5">
+                  Exposições Públicas Detectadas (sem senhas):
+                </p>
+                <p className="font-mono text-zinc-300">{emailSummary.breaches.join(', ')}</p>
+              </div>
+            )}
+
+            {emailSummary && (
+              <button
+                type="button"
+                onClick={() => openInBoard('email', emailSummary.email)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500"
+              >
+                Abrir E-mail no Grafo do Hunter <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             )}
           </section>
         )}

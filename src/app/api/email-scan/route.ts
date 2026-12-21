@@ -1,0 +1,345 @@
+import crypto from 'node:crypto';
+import { NextRequest } from 'next/server';
+import { getServerSession } from '@/lib/auth';
+import { getCloudKeys } from '@/lib/serverKeys';
+import { fetchWithRetry } from '@/lib/osint/utils';
+
+const FREE_PROVIDERS = new Set([
+  'gmail.com',
+  'hotmail.com',
+  'outlook.com',
+  'live.com',
+  'yahoo.com',
+  'yahoo.com.br',
+  'icloud.com',
+  'uol.com.br',
+  'bol.com.br',
+  'terra.com.br',
+  'proton.me',
+  'protonmail.com',
+]);
+
+const DISPOSABLE_DOMAINS = new Set([
+  'mailinator.com',
+  'tempmail.com',
+  '10minutemail.com',
+  'guerrillamail.com',
+  'yopmail.com',
+  'trashmail.com',
+  'sharklasers.com',
+  'getnada.com',
+  'mohmal.com',
+  'dispostable.com',
+]);
+
+export async function GET(req: NextRequest) {
+  const session = await getServerSession();
+  if (!session) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+
+  const email = (req.nextUrl.searchParams.get('email') || '').trim().toLowerCase();
+  if (!email || !email.includes('@')) {
+    return new Response('Invalid email', { status: 400 });
+  }
+
+  const [localPart, domain] = email.split('@');
+  const isDisposable = DISPOSABLE_DOMAINS.has(domain);
+  const isFreeProvider = FREE_PROVIDERS.has(domain);
+  const { keys: serverKeys } = await getCloudKeys(session.userId);
+
+  const checks = [
+    'DNS MX/SPF/DMARC',
+    'Gravatar',
+    'GitHub Email',
+    'Duolingo',
+    'Unavatar',
+    'XposedOrNot',
+    ...(serverKeys.hibpKey ? ['Have I Been Pwned'] : []),
+  ];
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (event: string, data: unknown) => {
+        controller.enqueue(
+          encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+        );
+      };
+
+      send('init', {
+        email,
+        domain,
+        isDisposable,
+        isCorporate: !isFreeProvider && !isDisposable,
+        total: checks.length,
+        checks,
+      });
+
+      let mxValid = false;
+      let hasSpf = false;
+      let hasDmarc = false;
+      let accountsFound = 0;
+      const breaches: string[] = [];
+      const namesFound = new Set<string>();
+      const avatars = new Set<string>();
+
+      await Promise.allSettled([
+        // 1. DNS MX / SPF / DMARC
+        (async () => {
+          try {
+            const [mx, txt, dmarc] = await Promise.all([
+              fetchWithRetry(
+                `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=MX`,
+                { headers: { Accept: 'application/dns-json' } },
+                { timeoutMs: 3000, retries: 0 }
+              ),
+              fetchWithRetry(
+                `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=TXT`,
+                { headers: { Accept: 'application/dns-json' } },
+                { timeoutMs: 3000, retries: 0 }
+              ),
+              fetchWithRetry(
+                `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(`_dmarc.${domain}`)}&type=TXT`,
+                { headers: { Accept: 'application/dns-json' } },
+                { timeoutMs: 3000, retries: 0 }
+              ),
+            ]);
+            if (mx.ok) {
+              const j = (await mx.json()) as { Answer?: Array<{ data: string }> };
+              mxValid = Boolean(j.Answer?.length);
+            }
+            if (txt.ok) {
+              const j = (await txt.json()) as { Answer?: Array<{ data: string }> };
+              hasSpf = Boolean(j.Answer?.some((a) => a.data.toLowerCase().includes('v=spf1')));
+            }
+            if (dmarc.ok) {
+              const j = (await dmarc.json()) as { Answer?: Array<{ data: string }> };
+              hasDmarc = Boolean(j.Answer?.some((a) => a.data.toLowerCase().includes('v=dmarc1')));
+            }
+          } catch {
+            // ignore
+          }
+          send('check', {
+            name: 'DNS MX/SPF/DMARC',
+            registered: mxValid,
+            detail: `MX: ${mxValid ? 'Sim' : 'Não'} • SPF: ${hasSpf ? 'Sim' : 'Não'} • DMARC: ${hasDmarc ? 'Sim' : 'Não'}`,
+          });
+        })(),
+
+        // 2. Gravatar
+        (async () => {
+          let found = false;
+          try {
+            const hash = crypto.createHash('md5').update(email).digest('hex');
+            const r = await fetchWithRetry(`https://en.gravatar.com/${hash}.json`, {}, { timeoutMs: 3500, retries: 0 });
+            if (r.ok) {
+              const g = (await r.json()) as {
+                entry?: Array<{ displayName?: string; preferredUsername?: string; thumbnailUrl?: string; profileUrl?: string }>;
+              };
+              const entry = g.entry?.[0];
+              if (entry) {
+                found = true;
+                accountsFound++;
+                if (entry.displayName) namesFound.add(entry.displayName);
+                if (entry.thumbnailUrl) avatars.add(entry.thumbnailUrl);
+                send('account', {
+                  platform: 'Gravatar',
+                  username: entry.preferredUsername || localPart,
+                  displayName: entry.displayName,
+                  url: entry.profileUrl,
+                  avatarUrl: entry.thumbnailUrl,
+                });
+              }
+            }
+          } catch {
+            // ignore
+          }
+          send('check', { name: 'Gravatar', registered: found });
+        })(),
+
+        // 3. GitHub Email Search
+        (async () => {
+          let found = false;
+          try {
+            const r = await fetchWithRetry(
+              `https://api.github.com/search/users?q=${encodeURIComponent(email)}+in:email`,
+              {},
+              { timeoutMs: 3500, retries: 0 }
+            );
+            if (r.ok) {
+              const gh = (await r.json()) as {
+                items?: Array<{ login: string; html_url: string; avatar_url?: string }>;
+              };
+              const m = gh.items?.[0];
+              if (m) {
+                found = true;
+                accountsFound++;
+                if (m.avatar_url) avatars.add(m.avatar_url);
+                send('account', {
+                  platform: 'GitHub',
+                  username: m.login,
+                  url: m.html_url,
+                  avatarUrl: m.avatar_url,
+                });
+              }
+            }
+          } catch {
+            // ignore
+          }
+          send('check', { name: 'GitHub Email', registered: found });
+        })(),
+
+        // 4. Duolingo
+        (async () => {
+          let found = false;
+          try {
+            const r = await fetchWithRetry(
+              `https://www.duolingo.com/2017-06-30/users?email=${encodeURIComponent(email)}`,
+              {},
+              { timeoutMs: 3500, retries: 0 }
+            );
+            if (r.ok) {
+              const d = (await r.json()) as { users?: Array<{ username?: string; name?: string }> };
+              const u = d.users?.[0];
+              if (u?.username) {
+                found = true;
+                accountsFound++;
+                if (u.name) namesFound.add(u.name);
+                send('account', {
+                  platform: 'Duolingo',
+                  username: u.username,
+                  displayName: u.name,
+                  url: `https://www.duolingo.com/profile/${u.username}`,
+                });
+              }
+            }
+          } catch {
+            // ignore
+          }
+          send('check', { name: 'Duolingo', registered: found });
+        })(),
+
+        // 5. Unavatar
+        (async () => {
+          let found = false;
+          try {
+            const uUrl = `https://unavatar.io/${encodeURIComponent(email)}?fallback=false`;
+            const r = await fetchWithRetry(uUrl, { method: 'HEAD' }, { timeoutMs: 3000, retries: 0 });
+            if (r.ok) {
+              found = true;
+              avatars.add(uUrl);
+              send('account', {
+                platform: 'Unavatar',
+                username: localPart,
+                url: uUrl,
+                avatarUrl: uUrl,
+              });
+            }
+          } catch {
+            // ignore
+          }
+          send('check', { name: 'Unavatar', registered: found });
+        })(),
+
+        // 6. XposedOrNot
+        (async () => {
+          let found = false;
+          try {
+            const r = await fetchWithRetry(
+              `https://api.xposedornot.com/v1/check-email/${encodeURIComponent(email)}`,
+              {},
+              { timeoutMs: 4000, retries: 0 }
+            );
+            if (r.ok) {
+              const j = (await r.json()) as { breaches?: string[][] };
+              const list = j.breaches?.[0] ?? [];
+              if (list.length > 0) {
+                found = true;
+                breaches.push(...list);
+              }
+            }
+          } catch {
+            // ignore
+          }
+          send('check', { name: 'XposedOrNot', registered: found });
+        })(),
+
+        // 7. HIBP (if configured)
+        ...(serverKeys.hibpKey
+          ? [
+              (async () => {
+                let found = false;
+                try {
+                  const r = await fetchWithRetry(
+                    `https://haveibeenpwned.com/api/v3/breachedaccount/${encodeURIComponent(email)}?truncateResponse=false`,
+                    { headers: { 'hibp-api-key': serverKeys.hibpKey! } },
+                    { timeoutMs: 4000, retries: 0 }
+                  );
+                  if (r.ok) {
+                    const list = (await r.json()) as Array<{ Name: string; BreachDate?: string }>;
+                    if (list.length > 0) {
+                      found = true;
+                      breaches.push(...list.map((b) => `${b.Name} (${b.BreachDate || ''})`));
+                    }
+                  }
+                } catch {
+                  // ignore
+                }
+                send('check', { name: 'Have I Been Pwned', registered: found });
+              })(),
+            ]
+          : []),
+      ]);
+
+      const uniqueBreaches = Array.from(new Set(breaches));
+      let riskLevel: 'Baixo' | 'Moderado' | 'Alto' = 'Baixo';
+      const riskReasons: string[] = [];
+      if (isDisposable) {
+        riskLevel = 'Alto';
+        riskReasons.push('Domínio de e-mail descartável/temporário');
+      }
+      if (uniqueBreaches.length >= 3) {
+        riskLevel = 'Alto';
+        riskReasons.push(`${uniqueBreaches.length} exposições em vazamentos públicos`);
+      } else if (uniqueBreaches.length > 0 && riskLevel !== 'Alto') {
+        riskLevel = 'Moderado';
+        riskReasons.push(`${uniqueBreaches.length} exposição(ões) em vazamentos públicos`);
+      }
+      if (!mxValid) {
+        if (riskLevel === 'Baixo') riskLevel = 'Moderado';
+        riskReasons.push('Domínio sem registro MX válido');
+      }
+      if (!hasSpf || !hasDmarc) {
+        riskReasons.push('Domínio sem proteção completa SPF/DMARC');
+      }
+
+      send('summary', {
+        email,
+        accountsFound,
+        breachCount: uniqueBreaches.length,
+        breaches: uniqueBreaches.slice(0, 15),
+        mxValid,
+        hasSpf,
+        hasDmarc,
+        isDisposable,
+        isCorporate: !isFreeProvider && !isDisposable,
+        riskLevel,
+        riskReasons,
+        namesFound: Array.from(namesFound),
+        avatars: Array.from(avatars),
+      });
+
+      send('done', { ok: true });
+      controller.close();
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+    },
+  });
+}
