@@ -24,6 +24,7 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react';
+import { AdSlot } from '@/components/AdSense';
 import { Navbar } from '@/components/Navbar';
 import { pushBoardToCloud, upsertBoard } from '@/lib/boardsStore';
 import { EntityType, InvestigateResponse, InvestigationBoard } from '@/lib/types';
@@ -1842,6 +1843,7 @@ export default function NetworkToolsPage() {
           </section>
         )}
       </main>
+      <AdSlot slotId={process.env.NEXT_PUBLIC_ADSENSE_SLOT_DOCS || process.env.NEXT_PUBLIC_ADSENSE_SLOT_HOME} />
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { ArrowRight, Globe, Layers } from 'lucide-react';
+import { AdSlot } from '@/components/AdSense';
 import { Navbar } from '@/components/Navbar';
 
 const PLATFORMS = [
@@ -73,6 +74,7 @@ export default function PlataformasPage() {
           ))}
         </div>
       </main>
+      <AdSlot slotId={process.env.NEXT_PUBLIC_ADSENSE_SLOT_DOCS || process.env.NEXT_PUBLIC_ADSENSE_SLOT_HOME} />
     </div>
   );
 }
