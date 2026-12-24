@@ -40,6 +40,7 @@ type ToolTab =
   | 'ua-headers'
   | 'email-headers'
   | 'mac'
+  | 'br-utils'
   | 'myip';
 
 interface ScanMatrixItem {
@@ -208,6 +209,22 @@ export default function NetworkToolsPage() {
   const [macInput, setMacInput] = useState('');
   const [macRes, setMacRes] = useState<MacResult | null>(null);
 
+  const [bankInput, setBankInput] = useState('');
+  const [bankRes, setBankRes] = useState<
+    Array<{ ispb?: string; name?: string; code?: number | null; fullName?: string }>
+  >([]);
+  const [fipeInput, setFipeInput] = useState('');
+  const [fipeRes, setFipeRes] = useState<
+    Array<{ valor?: string; marca?: string; modelo?: string; anoModelo?: number; combustivel?: string }>
+  >([]);
+  const [hashInput, setHashInput] = useState('');
+  const [hashRes, setHashRes] = useState<{
+    hash: string;
+    length: number;
+    possibleTypes: string[];
+    virusTotalUrl: string | null;
+  } | null>(null);
+
   const [imgUrlInput, setImgUrlInput] = useState('');
   const [reverseUrlRes, setReverseUrlRes] = useState<ReverseImageApiResult | null>(null);
   const [localImgRes, setLocalImgRes] = useState<LocalImageResult | null>(null);
@@ -335,6 +352,7 @@ export default function NetworkToolsPage() {
     { id: 'ua-headers', label: 'Headers & UA', icon: Terminal },
     { id: 'email-headers', label: 'Cabeçalhos E-mail', icon: Mail },
     { id: 'mac', label: 'Fabricante MAC', icon: Router },
+    { id: 'br-utils', label: 'Bancos, FIPE & Hash', icon: Cpu },
     { id: 'myip', label: 'Meu IP', icon: Activity },
   ];
 
@@ -1809,6 +1827,161 @@ export default function NetworkToolsPage() {
               </div>
             )}
           </section>
+        )}
+
+        {/* TAB 6B: Bancos BR, FIPE & Hash */}
+        {tab === 'br-utils' && (
+          <div className="mt-6 grid gap-6 lg:grid-cols-3">
+            {/* Bancos / ISPB */}
+            <section className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
+              <h2 className="font-semibold text-white text-sm">Bancos BR (Código / ISPB)</h2>
+              <p className="text-xs text-zinc-400">
+                Identifique instituições por código COMPE, ISPB ou nome via BrasilAPI.
+              </p>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setBankRes([]);
+                  const d = await postTool<{
+                    matches: Array<{ ispb?: string; name?: string; code?: number | null; fullName?: string }>;
+                  }>('bank', bankInput);
+                  if (d) setBankRes(d.matches);
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={bankInput}
+                  onChange={(e) => setBankInput(e.target.value)}
+                  placeholder="Ex: 260 ou Nubank"
+                  className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-white"
+                />
+                <button
+                  type="submit"
+                  className="rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white"
+                >
+                  Buscar
+                </button>
+              </form>
+              {bankRes.length > 0 && (
+                <div className="space-y-1.5 text-xs">
+                  {bankRes.map((b, i) => (
+                    <div key={i} className="rounded-lg border border-zinc-800 bg-zinc-950 p-2.5">
+                      <p className="font-semibold text-white">
+                        {b.code ?? '--'} • {b.name}
+                      </p>
+                      <p className="text-[11px] text-zinc-400">{b.fullName}</p>
+                      <p className="font-mono text-[10px] text-zinc-500">ISPB: {b.ispb}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Tabela FIPE */}
+            <section className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
+              <h2 className="font-semibold text-white text-sm">Tabela FIPE (BrasilAPI)</h2>
+              <p className="text-xs text-zinc-400">
+                Consulte valor médio e especificações pelo código FIPE (ex: 001004-9).
+              </p>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setFipeRes([]);
+                  const d = await postTool<{
+                    items: Array<{
+                      valor?: string;
+                      marca?: string;
+                      modelo?: string;
+                      anoModelo?: number;
+                      combustivel?: string;
+                    }>;
+                  }>('fipe', fipeInput);
+                  if (d) setFipeRes(d.items);
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={fipeInput}
+                  onChange={(e) => setFipeInput(e.target.value)}
+                  placeholder="Ex: 001004-9"
+                  className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-white"
+                />
+                <button
+                  type="submit"
+                  className="rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white"
+                >
+                  Consultar
+                </button>
+              </form>
+              {fipeRes.length > 0 && (
+                <div className="space-y-1.5 text-xs max-h-56 overflow-y-auto">
+                  {fipeRes.slice(0, 5).map((f, i) => (
+                    <div key={i} className="rounded-lg border border-zinc-800 bg-zinc-950 p-2.5">
+                      <p className="font-semibold text-white">
+                        {f.marca} {f.modelo} ({f.anoModelo})
+                      </p>
+                      <p className="text-emerald-400 font-mono">{f.valor}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Detector de Hash */}
+            <section className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
+              <h2 className="font-semibold text-white text-sm">Detector de Tipo de Hash</h2>
+              <p className="text-xs text-zinc-400">
+                Identifica MD5, SHA-1, SHA-256, SHA-512, bcrypt, Argon2 e gera link no VirusTotal.
+              </p>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const d = await postTool<{
+                    hash: string;
+                    length: number;
+                    possibleTypes: string[];
+                    virusTotalUrl: string | null;
+                  }>('hash', hashInput);
+                  if (d) setHashRes(d);
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={hashInput}
+                  onChange={(e) => setHashInput(e.target.value)}
+                  placeholder="Cole o hash aqui..."
+                  className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-white"
+                />
+                <button
+                  type="submit"
+                  className="rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white"
+                >
+                  Detectar
+                </button>
+              </form>
+              {hashRes && (
+                <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs space-y-1">
+                  <p className="text-zinc-400">Tamanho: {hashRes.length} chars</p>
+                  <p className="text-emerald-300 font-semibold">
+                    {hashRes.possibleTypes.join(' / ')}
+                  </p>
+                  {hashRes.virusTotalUrl && (
+                    <a
+                      href={hashRes.virusTotalUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-blue-400 hover:underline pt-1"
+                    >
+                      Verificar no VirusTotal <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+              )}
+            </section>
+          </div>
         )}
 
         {/* TAB 7: My IP */}

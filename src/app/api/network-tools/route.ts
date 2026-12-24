@@ -160,6 +160,73 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ analysis: parseEmailHeaders(value) });
     }
 
+    if (action === 'bank') {
+      const q = value.trim();
+      const res = await fetchWithTimeout('https://brasilapi.com.br/api/banks/v1', {}, 4500);
+      if (!res.ok) {
+        return NextResponse.json({ error: 'BrasilAPI Bancos indisponível.' }, { status: 502 });
+      }
+      const banks = (await res.json()) as Array<{
+        ispb?: string;
+        name?: string;
+        code?: number | null;
+        fullName?: string;
+      }>;
+      const digits = q.replace(/\D/g, '');
+      const qLow = q.toLowerCase();
+      const matches = banks
+        .filter((b) => {
+          if (digits && (String(b.code ?? '') === digits || (b.ispb || '') === digits)) return true;
+          return (
+            (b.name || '').toLowerCase().includes(qLow) ||
+            (b.fullName || '').toLowerCase().includes(qLow)
+          );
+        })
+        .slice(0, 8);
+      return NextResponse.json({ matches });
+    }
+
+    if (action === 'fipe') {
+      const code = value.trim();
+      const res = await fetchWithTimeout(
+        `https://brasilapi.com.br/api/fipe/preco/v1/${encodeURIComponent(code)}`,
+        {},
+        5000
+      );
+      if (!res.ok) {
+        return NextResponse.json(
+          { error: 'Código FIPE não encontrado (use formato ex: 001004-9).' },
+          { status: 404 }
+        );
+      }
+      const items = await res.json();
+      return NextResponse.json({ items });
+    }
+
+    if (action === 'hash') {
+      const h = value.trim();
+      const types: string[] = [];
+      if (/^[a-fA-F0-9]{8}$/.test(h)) types.push('CRC32 / Adler32');
+      if (/^[a-fA-F0-9]{32}$/.test(h)) types.push('MD5 / NTLM / MD4');
+      if (/^[a-fA-F0-9]{40}$/.test(h)) types.push('SHA-1 / RIPEMD-160');
+      if (/^[a-fA-F0-9]{56}$/.test(h)) types.push('SHA-224');
+      if (/^[a-fA-F0-9]{64}$/.test(h)) types.push('SHA-256 / BLAKE2s');
+      if (/^[a-fA-F0-9]{96}$/.test(h)) types.push('SHA-384');
+      if (/^[a-fA-F0-9]{128}$/.test(h)) types.push('SHA-512 / Whirlpool');
+      if (/^\$2[aby]\$\d{2}\$/.test(h)) types.push('bcrypt');
+      if (/^\$argon2(i|d|id)\$/.test(h)) types.push('Argon2');
+      if (/^[a-fA-F0-9]{32}:[a-fA-F0-9]+$/.test(h)) types.push('Salted MD5');
+
+      return NextResponse.json({
+        hash: h,
+        length: h.length,
+        possibleTypes: types.length ? types : ['Formato não reconhecido'],
+        virusTotalUrl: /^[a-fA-F0-9]{32,64}$/.test(h)
+          ? `https://www.virustotal.com/gui/file/${h}`
+          : null,
+      });
+    }
+
     if (action === 'mac') {
       const cleanMac = value.replace(/[^a-fA-F0-9]/g, '').slice(0, 12);
       if (cleanMac.length < 6) {

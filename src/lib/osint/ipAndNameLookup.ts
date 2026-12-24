@@ -269,12 +269,106 @@ export async function investigateIP(
     // Non-fatal
   }
 
-  // Threat Intel (Abuse.ch URLhaus)
-  const threat = await checkAbuseChUrlhaus(ip);
-  if (threat) {
-    sourceSummary.push('Abuse.ch URLhaus');
-    discoveries.push(threat);
-  }
+  // Threat Intel (Abuse.ch URLhaus) + Shodan InternetDB + HackerTarget Reverse IP + AlienVault OTX
+  await Promise.allSettled([
+    (async () => {
+      const threat = await checkAbuseChUrlhaus(ip);
+      if (threat) {
+        sourceSummary.push('Abuse.ch URLhaus');
+        discoveries.push(threat);
+      }
+    })(),
+    (async () => {
+      if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return;
+      const r = await fetchWithRetry(
+        `https://internetdb.shodan.io/${encodeURIComponent(ip)}`,
+        {},
+        { timeoutMs: 3500, retries: 0 }
+      );
+      if (!r.ok) return;
+      const db = (await r.json()) as {
+        ports?: number[];
+        vulns?: string[];
+        hostnames?: string[];
+        tags?: string[];
+      };
+      if (db.ports?.length || db.vulns?.length || db.hostnames?.length) {
+        sourceSummary.push('Shodan InternetDB');
+        if (db.ports?.length) updatedDetails.internetDbPortas = db.ports.join(', ');
+        if (db.vulns?.length) updatedDetails.internetDbCves = db.vulns.slice(0, 8).join(', ');
+        discoveries.push({
+          type: 'metadata',
+          label: `InternetDB: ${db.ports?.length ?? 0} porta(s) • ${db.vulns?.length ?? 0} CVE(s)`,
+          value: `Portas: ${db.ports?.slice(0, 12).join(', ') || 'nenhuma'}${db.vulns?.length ? ` | CVEs: ${db.vulns.slice(0, 4).join(', ')}` : ''}`,
+          relation: 'Portas & CVEs (Sem chave)',
+          subtitle: db.tags?.join(', ') || undefined,
+          source: 'Shodan InternetDB',
+          sourceUrl: `https://internetdb.shodan.io/${ip}`,
+          confidence: 'confirmado',
+        });
+        for (const h of (db.hostnames ?? []).slice(0, 2)) {
+          discoveries.push({
+            type: 'domain',
+            label: h,
+            value: h,
+            relation: 'Hostname (InternetDB)',
+            source: 'Shodan InternetDB',
+            confidence: 'confirmado',
+          });
+        }
+      }
+    })(),
+    (async () => {
+      const r = await fetchWithRetry(
+        `https://api.hackertarget.com/reverseiplookup/?q=${encodeURIComponent(ip)}`,
+        {},
+        { timeoutMs: 3500, retries: 0 }
+      );
+      if (!r.ok) return;
+      const txt = (await r.text()).trim();
+      if (!txt || /error|api count exceeded|no dns/i.test(txt)) return;
+      const domains = txt
+        .split(/\r?\n/)
+        .map((d) => d.trim().toLowerCase())
+        .filter((d) => d.includes('.') && !d.includes(' '));
+      if (domains.length > 0) {
+        sourceSummary.push('HackerTarget Reverse IP');
+        updatedDetails.coHospedados = domains.slice(0, 6).join(', ');
+        for (const dom of domains.slice(0, 4)) {
+          discoveries.push({
+            type: 'domain',
+            label: dom,
+            value: dom,
+            relation: 'Co-hospedado no IP (Reverse IP)',
+            source: 'HackerTarget',
+            confidence: 'provável',
+          });
+        }
+      }
+    })(),
+    (async () => {
+      const r = await fetchWithRetry(
+        `https://otx.alienvault.com/api/v1/indicators/IPv4/${encodeURIComponent(ip)}/general`,
+        {},
+        { timeoutMs: 3500, retries: 0 }
+      );
+      if (!r.ok) return;
+      const otx = (await r.json()) as { pulse_info?: { count?: number } };
+      const count = otx.pulse_info?.count ?? 0;
+      if (count > 0) {
+        sourceSummary.push('AlienVault OTX');
+        discoveries.push({
+          type: 'breach',
+          label: `AlienVault OTX: ${count} pulso(s) de ameaça`,
+          value: `https://otx.alienvault.com/indicator/ip/${ip}`,
+          relation: 'Threat Intel (AlienVault OTX)',
+          source: 'AlienVault OTX',
+          sourceUrl: `https://otx.alienvault.com/indicator/ip/${ip}`,
+          confidence: 'provável',
+        });
+      }
+    })(),
+  ]);
 
   return { discoveries, sourceSummary, updatedDetails, warnings };
 }
@@ -462,10 +556,60 @@ export async function investigateName(rawInput: string, apiKeys?: UserApiKeys): 
     });
   }
 
+  // IBGE Nomes (frequência no Brasil) + Wikipedia PT Summary
+  const extraNameDetails: Record<string, string | number | boolean | null> = { nomeCompleto: name };
+  await Promise.allSettled([
+    (async () => {
+      const first = parts[0]?.replace(/[^a-zA-ZÀ-ÿ]/g, '');
+      if (!first || first.length < 2) return;
+      const ibgeRes = await fetchWithRetry(
+        `https://servicodados.ibge.gov.br/api/v2/censos/nomes/${encodeURIComponent(first)}`,
+        {},
+        { timeoutMs: 3500, retries: 0 }
+      );
+      if (!ibgeRes.ok) return;
+      const ibge = (await ibgeRes.json()) as Array<{
+        nome?: string;
+        res?: Array<{ periodo?: string; frequencia?: number }>;
+      }>;
+      const total = (ibge[0]?.res ?? []).reduce((acc, r) => acc + (r.frequencia ?? 0), 0);
+      if (total > 0) {
+        sourceSummary.push('IBGE Nomes');
+        extraNameDetails.ibgeFrequenciaPrimeiroNome = total.toLocaleString('pt-BR');
+      }
+    })(),
+    (async () => {
+      const wikiRes = await fetchWithRetry(
+        `https://pt.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name.replace(/\s+/g, '_'))}`,
+        {},
+        { timeoutMs: 3500, retries: 0 }
+      );
+      if (!wikiRes.ok) return;
+      const w = (await wikiRes.json()) as {
+        title?: string;
+        extract?: string;
+        content_urls?: { desktop?: { page?: string } };
+      };
+      if (w.extract && w.content_urls?.desktop?.page) {
+        sourceSummary.push('Wikipedia PT');
+        discoveries.push({
+          type: 'social',
+          label: `Wikipedia: ${w.title || name}`,
+          value: w.content_urls.desktop.page,
+          relation: 'Verbete Público (Wikipedia)',
+          subtitle: w.extract.slice(0, 110),
+          source: 'Wikipedia API',
+          sourceUrl: w.content_urls.desktop.page,
+          confidence: 'provável',
+        });
+      }
+    })(),
+  ]);
+
   return {
     discoveries,
     sourceSummary,
-    updatedDetails: { nomeCompleto: name },
+    updatedDetails: extraNameDetails,
     warnings: [...qdWarnings, ...webName.warnings, ...warningsCross, ...(gazettes.length === 0 && qdWarnings.length === 0 ? ['Querido Diário: sem menções diretas encontradas.'] : [])],
   };
 }
@@ -515,6 +659,36 @@ export async function investigateCompany(rawInput: string, apiKeys?: UserApiKeys
   const webCompany = await webSearch(`"${company}" CNPJ`, apiKeys, 'Menção web à empresa');
   discoveries.push(...webCompany.discoveries);
   sourceSummary.push(...webCompany.sourceSummary);
+
+  try {
+    const wikiRes = await fetchWithRetry(
+      `https://pt.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(company.replace(/\s+/g, '_'))}`,
+      {},
+      { timeoutMs: 3500, retries: 0 }
+    );
+    if (wikiRes.ok) {
+      const w = (await wikiRes.json()) as {
+        title?: string;
+        extract?: string;
+        content_urls?: { desktop?: { page?: string } };
+      };
+      if (w.extract && w.content_urls?.desktop?.page) {
+        sourceSummary.push('Wikipedia PT');
+        discoveries.push({
+          type: 'social',
+          label: `Wikipedia: ${w.title || company}`,
+          value: w.content_urls.desktop.page,
+          relation: 'Verbete Público (Wikipedia)',
+          subtitle: w.extract.slice(0, 110),
+          source: 'Wikipedia API',
+          sourceUrl: w.content_urls.desktop.page,
+          confidence: 'provável',
+        });
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
 
   return {
     discoveries,

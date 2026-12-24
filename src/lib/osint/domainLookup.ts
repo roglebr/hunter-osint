@@ -540,6 +540,36 @@ export async function investigateDomain(
   // DNSTwist roda em paralelo com as demais fontes (só DNS público).
   const dnstwistPromise = investigateDnstwist(domain).catch(() => null);
   const emailSecurityPromise = investigateEmailSecurity(domain).catch(() => null);
+  // AlienVault OTX Threat Intel para domínio (sem chave)
+  tasks.push(
+    (async () => {
+      try {
+        const r = await fetchWithRetry(
+          `https://otx.alienvault.com/api/v1/indicators/domain/${encodeURIComponent(domain)}/general`,
+          {},
+          { timeoutMs: 3500, retries: 0 }
+        );
+        if (!r.ok) return;
+        const otx = (await r.json()) as { pulse_info?: { count?: number } };
+        const count = otx.pulse_info?.count ?? 0;
+        if (count > 0) {
+          sourceSummary.push('AlienVault OTX');
+          discoveries.push({
+            type: 'breach',
+            label: `AlienVault OTX: ${count} pulso(s) de ameaça`,
+            value: `https://otx.alienvault.com/indicator/domain/${domain}`,
+            relation: 'Threat Intel (AlienVault OTX)',
+            source: 'AlienVault OTX',
+            sourceUrl: `https://otx.alienvault.com/indicator/domain/${domain}`,
+            confidence: 'provável',
+          });
+        }
+      } catch {
+        // Non-fatal
+      }
+    })()
+  );
+
   await Promise.allSettled(tasks);
   const [dnstwistResult, kevResult, emailSecurityResult, subdomainsResult] = await Promise.all([
     dnstwistPromise,
