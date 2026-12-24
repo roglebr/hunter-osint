@@ -130,6 +130,18 @@ export default function ConfiguracoesPage() {
       placeholder: 'shodan-key',
     },
     {
+      key: 'intelbaseKey',
+      label: 'IntelBase (Email & Username Lookup — Plano Max/Enterprise)',
+      cost: 'Paga (Plano Max+)',
+      url: 'https://intelbase.is/docs',
+      urlLabel: 'Abrir documentação da API IntelBase',
+      steps: [
+        'Obtenha sua API key no painel IntelBase (plano Max ou Enterprise).',
+        'Atenção: a IntelBase exige IP Whitelisting nas configurações da conta deles.',
+      ],
+      placeholder: 'in_...',
+    },
+    {
       key: 'hibpKey',
       label: 'Have I Been Pwned (Vazamentos por E-mail — sem senhas)',
       cost: 'Paga (Opcional — XposedOrNot já roda grátis)',

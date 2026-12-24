@@ -228,6 +228,7 @@ export default function NetworkToolsPage() {
   const [emailAccounts, setEmailAccounts] = useState<
     Array<{ platform: string; username?: string; displayName?: string; url?: string; avatarUrl?: string }>
   >([]);
+  const [hideTimelineBreaches, setHideTimelineBreaches] = useState(false);
   const [emailSummary, setEmailSummary] = useState<{
     email: string;
     accountsFound: number;
@@ -240,6 +241,12 @@ export default function NetworkToolsPage() {
     isCorporate: boolean;
     riskLevel: 'Baixo' | 'Moderado' | 'Alto';
     riskReasons: string[];
+    authenticityScore?: number;
+    authenticityReasons?: string[];
+    exposureScore?: number;
+    exposureReasons?: string[];
+    timeline?: Array<{ date: string; title: string; source: string; isBreach?: boolean }>;
+    suggestions?: Array<{ type: 'username' | 'email'; value: string; confidence: string }>;
     namesFound: string[];
   } | null>(null);
 
@@ -796,6 +803,110 @@ export default function NetworkToolsPage() {
                     </p>
                   </div>
                 </div>
+
+                {/* IntelBase-style Scorecards (Autenticidade & Exposição) */}
+                {typeof emailSummary.authenticityScore === 'number' &&
+                  typeof emailSummary.exposureScore === 'number' && (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <details className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
+                        <summary className="cursor-pointer list-none">
+                          <div className="flex items-center justify-between text-xs mb-2">
+                            <span className="font-semibold text-emerald-300">
+                              Autenticidade ({emailSummary.authenticityScore}/100)
+                            </span>
+                            <span className="text-[10px] text-zinc-400">Por que esta pontuação? ▾</span>
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-zinc-800 overflow-hidden">
+                            <div
+                              className="h-full bg-emerald-500"
+                              style={{ width: `${emailSummary.authenticityScore}%` }}
+                            />
+                          </div>
+                        </summary>
+                        <ul className="mt-3 space-y-1 text-[11px] font-mono text-zinc-400">
+                          {(emailSummary.authenticityReasons ?? []).map((r, i) => (
+                            <li key={i}>{r}</li>
+                          ))}
+                        </ul>
+                      </details>
+
+                      <details className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
+                        <summary className="cursor-pointer list-none">
+                          <div className="flex items-center justify-between text-xs mb-2">
+                            <span className="font-semibold text-amber-300">
+                              Exposição ({emailSummary.exposureScore}/100)
+                            </span>
+                            <span className="text-[10px] text-zinc-400">Por que esta pontuação? ▾</span>
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-zinc-800 overflow-hidden">
+                            <div
+                              className="h-full bg-amber-500"
+                              style={{ width: `${emailSummary.exposureScore}%` }}
+                            />
+                          </div>
+                        </summary>
+                        <ul className="mt-3 space-y-1 text-[11px] font-mono text-zinc-400">
+                          {(emailSummary.exposureReasons ?? []).length > 0 ? (
+                            emailSummary.exposureReasons!.map((r, i) => <li key={i}>{r}</li>)
+                          ) : (
+                            <li>Nenhum fator de exposição detectado</li>
+                          )}
+                        </ul>
+                      </details>
+                    </div>
+                  )}
+
+                {/* Suggested Next Pivots */}
+                {emailSummary.suggestions && emailSummary.suggestions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-zinc-400">Sugestões de Pivô:</span>
+                    {emailSummary.suggestions.map((s) => (
+                      <button
+                        key={s.value}
+                        type="button"
+                        onClick={() => {
+                          setScanInput(s.value);
+                          setTab('scanner');
+                        }}
+                        className="rounded-full border border-blue-500/30 bg-blue-600/15 px-3 py-1 font-mono text-[11px] text-blue-300 hover:bg-blue-600/25"
+                      >
+                        @{s.value} ({s.confidence})
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Activity Timeline */}
+                {emailSummary.timeline && emailSummary.timeline.length > 0 && (
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold text-white">
+                        Linha do Tempo (Activity Timeline)
+                      </p>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={hideTimelineBreaches}
+                          onChange={(e) => setHideTimelineBreaches(e.target.checked)}
+                          className="accent-blue-500"
+                        />
+                        Ocultar vazamentos
+                      </label>
+                    </div>
+                    <div className="space-y-1.5 border-l border-zinc-800 pl-3">
+                      {emailSummary.timeline
+                        .filter((t) => !(hideTimelineBreaches && t.isBreach))
+                        .map((t, idx) => (
+                          <div key={idx} className="text-xs">
+                            <span className="font-mono text-[11px] text-zinc-500 mr-2">
+                              {t.date}
+                            </span>
+                            <span className="text-zinc-200">{t.title}</span>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { getServerSession } from '@/lib/auth';
+import { queryIntelBaseEmail } from '@/lib/osint/intelbaseLookup';
 import { getCloudKeys } from '@/lib/serverKeys';
 import { fetchWithRetry } from '@/lib/osint/utils';
 
@@ -48,6 +49,8 @@ export async function GET(req: NextRequest) {
   const isFreeProvider = FREE_PROVIDERS.has(domain);
   const { keys: serverKeys } = await getCloudKeys(session.userId);
 
+  const hasIntelBase = Boolean(serverKeys.intelbaseKey || process.env.INTELBASE_API_KEY);
+
   const checks = [
     'DNS MX/SPF/DMARC',
     'Gravatar',
@@ -56,6 +59,7 @@ export async function GET(req: NextRequest) {
     'Unavatar',
     'XposedOrNot',
     'Hudson Rock',
+    ...(hasIntelBase ? ['IntelBase'] : []),
     ...(serverKeys.hibpKey ? ['Have I Been Pwned'] : []),
   ];
 
@@ -84,6 +88,9 @@ export async function GET(req: NextRequest) {
       const breaches: string[] = [];
       const namesFound = new Set<string>();
       const avatars = new Set<string>();
+
+      const foundUsernames = new Set<string>([localPart]);
+      const timeline: Array<{ date: string; title: string; source: string; isBreach?: boolean }> = [];
 
       await Promise.allSettled([
         // 1. DNS MX / SPF / DMARC
@@ -316,9 +323,88 @@ export async function GET(req: NextRequest) {
               })(),
             ]
           : []),
+
+        // 8. IntelBase API (if configured)
+        ...(hasIntelBase
+          ? [
+              (async () => {
+                const ib = await queryIntelBaseEmail(email, serverKeys.intelbaseKey);
+                for (const acc of ib.accounts) {
+                  accountsFound++;
+                  if (acc.username) foundUsernames.add(acc.username);
+                  if (acc.displayName) namesFound.add(acc.displayName);
+                  if (acc.avatarUrl) avatars.add(acc.avatarUrl);
+                  send('account', acc);
+                }
+                if (ib.breaches.length > 0) {
+                  breaches.push(...ib.breaches);
+                }
+                send('check', {
+                  name: 'IntelBase',
+                  registered: ib.accounts.length > 0 || ib.breaches.length > 0,
+                  detail: ib.warning,
+                });
+              })(),
+            ]
+          : []),
       ]);
 
       const uniqueBreaches = Array.from(new Set(breaches));
+      for (const b of uniqueBreaches.slice(0, 10)) {
+        const dateMatch = b.match(/\((\d{4}-\d{2}-\d{2})\)/);
+        timeline.push({
+          date: dateMatch?.[1] || 'Data pública',
+          title: `Exposição: ${b}`,
+          source: 'Breach Corpus',
+          isBreach: true,
+        });
+      }
+      if (accountsFound > 0) {
+        timeline.push({
+          date: new Date().toISOString().slice(0, 10),
+          title: `${accountsFound} conta(s) pública(s) vinculada(s) verificada(s)`,
+          source: 'OSINT Live',
+        });
+      }
+
+      // Authenticity Score (0-100)
+      let authenticityScore = 0;
+      const authenticityReasons: string[] = [];
+      if (mxValid) {
+        authenticityScore += 25;
+        authenticityReasons.push('+25 Domínio possui MX válido');
+      }
+      if (hasSpf || hasDmarc) {
+        authenticityScore += 20;
+        authenticityReasons.push('+20 Proteção SPF/DMARC ativa');
+      }
+      if (!isDisposable) {
+        authenticityScore += 20;
+        authenticityReasons.push('+20 Domínio não é descartável');
+      }
+      if (accountsFound > 0) {
+        const pts = Math.min(35, accountsFound * 15);
+        authenticityScore += pts;
+        authenticityReasons.push(`+${pts} ${accountsFound} conta(s) pública(s) confirmada(s)`);
+      }
+
+      // Exposure Score (0-100)
+      let exposureScore = 0;
+      const exposureReasons: string[] = [];
+      if (isDisposable) {
+        exposureScore += 40;
+        exposureReasons.push('+40 E-mail descartável/temporário');
+      }
+      if (uniqueBreaches.length > 0) {
+        const pts = Math.min(60, uniqueBreaches.length * 20);
+        exposureScore += pts;
+        exposureReasons.push(`+${pts} ${uniqueBreaches.length} exposição(ões) em vazamentos`);
+      }
+      if (!hasSpf && !hasDmarc) {
+        exposureScore = Math.min(100, exposureScore + 15);
+        exposureReasons.push('+15 Domínio sem SPF e DMARC');
+      }
+
       let riskLevel: 'Baixo' | 'Moderado' | 'Alto' = 'Baixo';
       const riskReasons: string[] = [];
       if (isDisposable) {
@@ -340,6 +426,15 @@ export async function GET(req: NextRequest) {
         riskReasons.push('Domínio sem proteção completa SPF/DMARC');
       }
 
+      const suggestions = Array.from(foundUsernames)
+        .filter((u) => u.length >= 3)
+        .slice(0, 5)
+        .map((u, idx) => ({
+          type: 'username' as const,
+          value: u,
+          confidence: idx === 0 ? ('provável' as const) : ('possível' as const),
+        }));
+
       send('summary', {
         email,
         accountsFound,
@@ -352,6 +447,12 @@ export async function GET(req: NextRequest) {
         isCorporate: !isFreeProvider && !isDisposable,
         riskLevel,
         riskReasons,
+        authenticityScore,
+        authenticityReasons,
+        exposureScore,
+        exposureReasons,
+        timeline,
+        suggestions,
         namesFound: Array.from(namesFound),
         avatars: Array.from(avatars),
       });

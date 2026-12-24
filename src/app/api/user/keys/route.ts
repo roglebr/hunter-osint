@@ -36,6 +36,7 @@ export async function PUT(req: NextRequest) {
       googleSearchKey: body.keys?.googleSearchKey?.trim() || undefined,
       googleSearchCx: body.keys?.googleSearchCx?.trim() || undefined,
       abuseIpdbKey: body.keys?.abuseIpdbKey?.trim() || undefined,
+      intelbaseKey: body.keys?.intelbaseKey?.trim() || undefined,
     };
 
     const storageMode = await saveCloudKeys(session.userId, cleanKeys);

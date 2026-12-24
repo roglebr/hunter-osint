@@ -30,6 +30,7 @@ export interface UserApiKeys {
   virustotalKey?: string;
   shodanKey?: string;
   serpApiKey?: string;
+  intelbaseKey?: string;
   googleSearchKey?: string;
   googleSearchCx?: string;
   abuseIpdbKey?: string;

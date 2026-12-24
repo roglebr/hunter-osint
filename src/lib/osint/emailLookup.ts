@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { DiscoveredEntity, UserApiKeys } from '../types';
+import { queryIntelBaseEmail } from './intelbaseLookup';
 import { fetchJson, fetchWithRetry } from './utils';
 import { webSearch } from './webSearch';
 import { checkEmailHolehe } from './holehe';
@@ -325,6 +326,19 @@ export async function investigateEmail(
 
   tasks.push(
     (async () => {
+  // 8b. Fase 2: IntelBase (se chave configurada)
+  tasks.push(
+    (async () => {
+      if (!apiKeys?.intelbaseKey && !process.env.INTELBASE_API_KEY) return;
+      const ib = await queryIntelBaseEmail(email, apiKeys?.intelbaseKey);
+      if (ib.warning) warnings.push(ib.warning);
+      if (ib.discoveries.length > 0) {
+        sourceSummary.push('IntelBase API');
+        discoveries.push(...ib.discoveries);
+      }
+    })()
+  );
+
   // 8. XposedOrNot Breach Check (free public endpoint)
   try {
     const breachRes = await fetchWithRetry(
