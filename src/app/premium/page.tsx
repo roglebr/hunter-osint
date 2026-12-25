@@ -230,6 +230,12 @@ export default function PremiumPage() {
                   className="inline-block rounded-xl bg-amber-400 px-6 py-3 text-sm font-extrabold uppercase tracking-wide text-zinc-950 transition hover:bg-amber-300"
                 >
                   Abrir ferramentas Premium
+                </a>{' '}
+                <a
+                  href="/premium/mapa"
+                  className="inline-block rounded-xl border border-amber-400 px-6 py-3 text-sm font-extrabold uppercase tracking-wide text-amber-300 transition hover:bg-amber-400/10"
+                >
+                  Mapa + playbooks + dossiê
                 </a>
               </p>
             </>
