@@ -34,6 +34,7 @@ export interface UserApiKeys {
   googleSearchKey?: string;
   googleSearchCx?: string;
   abuseIpdbKey?: string;
+  abuseChKey?: string;
 }
 
 export interface InvestigationNodeData extends Record<string, unknown> {
