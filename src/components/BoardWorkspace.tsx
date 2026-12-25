@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { EntityNode } from '@/components/EntityNode';
 import { parseImageExif } from '@/lib/osint/exifParser';
-import { loadUserApiKeys } from '@/lib/apiKeysStore';
+import { clearLegacyUserApiKeys } from '@/lib/apiKeysStore';
 import { pushBoardToCloud, upsertBoard } from '@/lib/boardsStore';
 import { ENTITY_CONFIG, STARTER_TYPES } from '@/lib/entityConfig';
 import {
@@ -54,6 +54,7 @@ import {
 interface BoardWorkspaceProps {
   initialBoard: InvestigationBoard;
   userId?: string;
+  isAdmin?: boolean;
 }
 
 function normalizeClientValue(type: EntityType, val: string): string {
@@ -70,7 +71,7 @@ function normalizeClientValue(type: EntityType, val: string): string {
   return v.toLowerCase();
 }
 
-export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
+export function BoardWorkspace({ initialBoard, userId, isAdmin = false }: BoardWorkspaceProps) {
   const isDemoGuest = Boolean(initialBoard.isPublicDemo && !userId);
   const [boardTitle, setBoardTitle] = useState(initialBoard.title);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<InvestigationNodeData>>(
@@ -202,7 +203,7 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
             fetchedAt: now,
           };
         } else {
-          const apiKeys = userId ? loadUserApiKeys(userId) : {};
+          clearLegacyUserApiKeys();
           const res = await fetch('/api/investigate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -210,7 +211,6 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
               type: targetNode.data.type,
               value: targetNode.data.value,
               includeMockFallback,
-              apiKeys,
               depth: (await fetch('/api/premium/status').then(r=>r.json()).catch(()=>({premium:false}))).premium ? 'premium' : 'basic',
             }),
           });
@@ -1027,13 +1027,15 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
 
           {!isDemoGuest && (
             <>
+              {isAdmin && (
               <Link
                 href="/configuracoes"
                 className="hidden sm:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
-                title="Configurações de API (Fase 2)"
+                title="Configurações de API (administrador)"
               >
                 <KeyRound className="h-3.5 w-3.5 text-amber-400" />
               </Link>
+              )}
               <Link
                 href="/tools"
                 className="hidden sm:inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
