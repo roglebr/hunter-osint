@@ -7,6 +7,7 @@ export interface AuthUser {
   userId: string;
   name: string;
   email: string;
+  isAdmin?: boolean;
 }
 
 export function useAuth(options: { requireAuth?: boolean } = {}) {

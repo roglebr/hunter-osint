@@ -72,3 +72,20 @@ export async function getServerSession(): Promise<SessionUser | null> {
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   return verifySession(token);
 }
+
+
+export const DEFAULT_ADMIN_EMAIL = 'faleconoscorbs@gmail.com';
+
+export function getAdminEmail(): string {
+  return (process.env.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL).trim().toLowerCase();
+}
+
+export function isAdminEmail(email: string | null | undefined): boolean {
+  return Boolean(email && email.trim().toLowerCase() === getAdminEmail());
+}
+
+export function isAdminSession(
+  session: Pick<SessionUser, 'email'> | null | undefined
+): boolean {
+  return isAdminEmail(session?.email);
+}

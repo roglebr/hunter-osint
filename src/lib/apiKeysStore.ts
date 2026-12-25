@@ -1,21 +1,17 @@
-import { UserApiKeys } from './types';
-
-function getKeyStorageKey(userId: string): string {
-  return `hunter_api_keys_v1_${userId}`;
-}
-
-export function loadUserApiKeys(userId: string): UserApiKeys {
-  if (typeof window === 'undefined' || !userId) return {};
+/**
+ * Legacy cleanup: provider keys used to be kept in each user's browser.
+ * They are now admin-managed on the server, so any old local copy is removed.
+ */
+export function clearLegacyUserApiKeys(): void {
+  if (typeof window === 'undefined') return;
   try {
-    const raw = window.localStorage.getItem(getKeyStorageKey(userId));
-    if (!raw) return {};
-    return JSON.parse(raw) as UserApiKeys;
+    for (let i = window.localStorage.length - 1; i >= 0; i--) {
+      const key = window.localStorage.key(i);
+      if (key?.startsWith('hunter_api_keys_v1_')) {
+        window.localStorage.removeItem(key);
+      }
+    }
   } catch {
-    return {};
+    // Storage unavailable; server-side keys are unaffected.
   }
-}
-
-export function saveUserApiKeys(userId: string, keys: UserApiKeys): void {
-  if (typeof window === 'undefined' || !userId) return;
-  window.localStorage.setItem(getKeyStorageKey(userId), JSON.stringify(keys));
 }
