@@ -23,7 +23,7 @@ async function PremiumTools() {
   }
   return (
     <main style={{ maxWidth: 960, margin: '40px auto', padding: 24, fontFamily: 'system-ui', color: '#e4e4e7' }}>
-      <h1 style={{ color: '#fff' }}>Pack Premium — 29 ferramentas do caso ocorrido</h1>
+      <h1 style={{ color: '#fff' }}>Pack Premium — 43 ferramentas do caso ocorrido</h1>
       <p>
         Para o caso que já ocorreu — recebedor e empresa, processos e bens,
         preservação e relatório de cobrança. São pivôs guiados: o Hunter não
@@ -41,7 +41,10 @@ async function PremiumTools() {
             <h2 style={{ color: '#fff', fontSize: 18, margin: '8px 0' }}>{t.name}</h2>
             <p style={{ fontSize: 14, lineHeight: 1.5 }}>{t.when}</p>
             <p style={{ fontSize: 13, color: '#a1a1aa' }}><strong>Entrada:</strong> {t.input}</p>
-            <p style={{ fontSize: 13, color: '#a1a1aa' }}><strong>Custo:</strong> {t.cost}</p>
+            <p style={{ fontSize: 13, color: '#a1a1aa' }}><strong>Custo:</strong>{' '}
+              <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontWeight: 700, color: '#111827', background: t.cost.startsWith('GRATUIT') ? '#4ade80' : t.cost.startsWith('FREEMIUM') ? '#facc15' : '#fca5a5' }}>
+                {t.cost.startsWith('GRATUIT') ? 'GRATUITA' : t.cost.startsWith('FREEMIUM') ? 'FREEMIUM' : 'PAGA / VARIA'}
+              </span>{' '}{t.cost}</p>
             <p style={{ fontSize: 13, color: t.restricted ? '#fecaca' : '#a1a1aa' }}><strong>Limite:</strong> {t.limit}</p>
             <a href={t.url} target="_blank" rel="noreferrer"
                style={{ display: 'inline-block', marginTop: 8, padding: '10px 16px', borderRadius: 10, background: '#b45309', color: '#fff', fontWeight: 600, textDecoration: 'none' }}>
