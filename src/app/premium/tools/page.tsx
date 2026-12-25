@@ -38,6 +38,7 @@ async function PremiumTools() {
             <h2 style={{ color: '#fff', fontSize: 18, margin: '8px 0' }}>{t.name}</h2>
             <p style={{ fontSize: 14, lineHeight: 1.5 }}>{t.when}</p>
             <p style={{ fontSize: 13, color: '#a1a1aa' }}><strong>Entrada:</strong> {t.input}</p>
+            <p style={{ fontSize: 13, color: '#a1a1aa' }}><strong>Custo:</strong> {t.cost}</p>
             <p style={{ fontSize: 13, color: t.restricted ? '#fecaca' : '#a1a1aa' }}><strong>Limite:</strong> {t.limit}</p>
             <a href={t.url} target="_blank" rel="noreferrer"
                style={{ display: 'inline-block', marginTop: 8, padding: '10px 16px', borderRadius: 10, background: '#b45309', color: '#fff', fontWeight: 600, textDecoration: 'none' }}>
