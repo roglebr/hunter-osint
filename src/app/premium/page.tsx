@@ -27,8 +27,8 @@ const BENEFITS = [
     text: 'Linha do tempo, fontes, datas e limites de cada achado em relatório exportável — material organizado para banco, polícia, advogado ou para o seu cliente acompanhar o caso.',
   },
   {
-    title: 'Pack de 29 ferramentas de levantamento',
-    text: 'Bônus do Completo: 29 ferramentas além do Hunter, apresentadas dentro da área Premium com função, custo e limite legal de cada uma. Fora dela, nenhum nome é exposto.',
+    title: 'Pack de 43 ferramentas de levantamento',
+    text: 'Bônus do Completo: 43 ferramentas além do Hunter, apresentadas dentro da área Premium com função, custo e limite legal de cada uma. Fora dela, nenhum nome é exposto.',
   },
 ];
 
@@ -38,9 +38,9 @@ const COMPARISON: Array<[string, string, string]> = [
   ['Mapa e playbooks pós-golpe / devedor (MED, BO, recebedor, bens)', '—', 'Incluídos'],
   ['Scans completos de username e e-mail', '—', 'Incluídos'],
   ['Relatório / dossiê exportável do caso', '—', 'Incluído'],
-  ['Pack de 29 ferramentas de levantamento', '—', 'Incluído no Completo'],
-  ['14 aulas (incl. Fase 2, aulas 09–14), guia, checklist e modelos', '—', 'Incluídos no Completo'],
-  ['Prevenção de um próximo golpe', 'Consultas essenciais', 'Módulo final, secundário'],
+  ['Pack de 43 ferramentas de levantamento', '—', 'Incluído no Completo'],
+  ['24 aulas em 8 módulos, guia técnico, checklist e modelos', '—', 'Incluídos no Completo'],
+  ['Estudo dirigido e exercícios', 'Consultas essenciais', '12h declaradas no total'],
 ];
 
 export default function PremiumPage() {
@@ -89,24 +89,21 @@ export default function PremiumPage() {
         <h1 className="font-display text-4xl leading-tight sm:text-6xl">
           Investigador OSINT Profissional
           <span className="mt-3 block text-2xl leading-snug text-amber-400 sm:text-4xl">
-            Pós-golpe: localizar pessoas, bens e registros públicos, preservar evidências e
-            montar relatório
+            Inteligência em fontes abertas para localizar bens, devedores, pessoas e empresas
           </span>
         </h1>
         <p className="mt-5 text-xl font-bold text-white sm:text-2xl">
-          O golpe ou a dívida já aconteceu. Agora, investigue com método.
+          Método técnico OSINT, do fundamento ao relatório patrimonial.
         </p>
         <p className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-zinc-300 sm:text-lg">
-          O cliente chega com o comprovante na mão e a pergunta que dói: &ldquo;perdi tudo?&rdquo;
-          O nome do recebedor não fecha, o número não prova quem é o titular e um erro nas
-          primeiras horas apaga a prova. Sua missão profissional é outra: acolher sem culpar,
-          preservar a evidência, acionar MED e boletim de ocorrência, investigar recebedor,
-          empresa e bens em fontes públicas e fechar com uma entrega que banco, polícia e
-          advogado entendem.
-          O Hunter básico continua grátis; o Premium, com investigação profunda e cruzamento, vem
-          junto do curso{' '}
-          <strong className="text-white">Investigador OSINT Profissional</strong>
-          . Prevenção entra no fim, como etapa secundária — o centro é o caso que já ocorreu.
+          Formação técnica em fontes abertas: fundamentos e ciclo de inteligência, ambiente
+          seguro, buscadores e operadores, domínios e e-mail, redes sociais, imagem e mapas,
+          pessoas e empresas e investigação patrimonial para localizar bens e devedores —
+          com preservação de evidências, limites legais e relatório. São 24 aulas em 8 módulos,
+          cerca de 1h15 em vídeo, mais guia e exercícios em estudo dirigido, total declarado
+          de 12 horas. O Hunter básico continua grátis; o Premium, com investigação profunda
+          e cruzamento, vem junto do curso{' '}
+          <strong className="text-white">Investigador OSINT Profissional</strong>.
         </p>
         <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <a
@@ -178,7 +175,7 @@ export default function PremiumPage() {
 
       {/* Benefícios */}
       <section className="mx-auto max-w-5xl px-5 pb-14">
-        <h2 className="font-display text-center text-2xl sm:text-3xl">Do acolhimento à cobrança: o que o Premium libera</h2>
+        <h2 className="font-display text-center text-2xl sm:text-3xl">Da coleta técnica ao relatório: o que o Premium libera</h2>
         <div className="mt-8 grid gap-4 sm:grid-cols-2">
           {BENEFITS.map((b) => (
             <article
@@ -192,10 +189,7 @@ export default function PremiumPage() {
           <article className="rounded-2xl border border-amber-400/40 bg-amber-400/5 p-6 shadow-lg sm:col-span-2">
             <h3 className="text-lg font-extrabold text-white">Curso Investigador OSINT Profissional</h3>
             <p className="mt-2 text-sm leading-relaxed text-zinc-300">
-              14 aulas narradas na tela do Hunter sobre casos já ocorridos — pós-golpe e devedor
-              que não pagou —, guia completo, checklist de preservação, modelos de acolhimento, de
-              cobrança e de relatório, planilha do caso, prova e certificado de curso livre. Casos
-              fictícios, limite legal claro e prevenção só como etapa secundária.
+              24 aulas narradas em 8 módulos técnicos — fundamentos, ambiente seguro, buscadores, domínios/e-mail, SOCMINT/imagem/mapas, pessoas/empresas, bens/devedores e blockchain/deep web com limites —, guia técnico, checklist, modelos, planilha, prova e certificado de curso livre. Cerca de 1h15 em vídeo + estudo dirigido, total declarado de 12 horas.
             </p>
           </article>
         </div>
@@ -204,45 +198,24 @@ export default function PremiumPage() {
       {/* Fase 2 — vitrine das aulas novas */}
       <section className="mx-auto max-w-5xl px-5 pb-14">
         <p className="text-center text-xs font-bold uppercase tracking-widest text-amber-300">
-          Fase 2 do curso
+          Grade técnica
         </p>
         <h2 className="font-display mt-2 text-center text-2xl sm:text-3xl">
-          14 aulas: as novas 09 a 14 são o atendimento profissional do caso ocorrido
+          8 módulos, 24 aulas: técnica OSINT aplicada a bens e devedores
         </h2>
         <p className="mx-auto mt-3 max-w-2xl text-center text-sm leading-relaxed text-zinc-400">
-          Às 8 aulas de base somam-se seis aulas novas, centradas em quem já perdeu ou já não
-          recebeu — do primeiro acolhimento ao relatório e ao preço do seu serviço, incluindo
-          localizar pessoa, endereço e telefone e consultar registros públicos e bens, sempre
-          com limite legal e sem promessa de recuperar dinheiro ou localizar qualquer pessoa.
-          Cada aula segue o mesmo formato: dor e caso fictício, missão do atendimento, tela do
-          Hunter, cruzamento de fontes, limite legal e exercício de entrega profissional.
+          Cada módulo combina conceito, procedimento mão na massa no Hunter e no pack de 43 ferramentas, exercício com caso fictício, fonte primária e limite legal. O foco prático é localizar bens e devedores, sem abandonar pessoas, empresas e casos pós-golpe.
         </p>
         <div className="mt-8 grid gap-4 sm:grid-cols-2">
           {[
-            [
-              'Aula 09 — Acolhimento pós-golpe',
-              'Escuta sem culpa, triagem da urgência e os erros depois do Pix que custam o caso: conversa apagada, negociação com o golpista e taxa de recuperação. Expectativa honesta sobre o que depende de banco e polícia.',
-            ],
-            [
-              'Aula 10 — Evidências, MED e boletim de ocorrência',
-              'Preservar originais sem editar, capturar em cache o anúncio apagado, montar a cronologia e registrar protocolos: contestação/MED, BO e orientação para a vítima conferir contas no nome dela no Registrato oficial do Banco Central.',
-            ],
-            [
-              'Aula 11 — Recebedor e cruzamento',
-              'O CNPJ leva ao sócio e a outras empresas: investigar recebedor do Pix em fontes públicas, documento público escondido por busca avançada em fonte oficial e mapa de conexões — número não prova titular e homônimo é hipótese, nunca identidade.',
-            ],
-            [
-              'Aula 12 — Bens, relatório e precificação do serviço',
-              'Mapear processos e bens em registros públicos, fechar o relatório para cobrar, negociar ou judicializar com advogado — e precificar o atendimento por escopo e horas, sem vender resultado.',
-            ],
-            [
-              'Aula 13 — Localizar pessoa, endereço e telefone, com limites',
-              'Só fontes públicas e finalidade legítima registrada: endereço público, telefone divulgado e vínculos verificáveis, com homônimo como hipótese. Sem dado comercial de titular, sem localização em tempo real, sem perseguição ou exposição — e sem promessa de localizar qualquer pessoa.',
-            ],
-            [
-              'Aula 14 — Registros públicos e bens, com limites',
-              'Certidões e registros oficiais de imóveis, veículos e direitos: matrícula não é cadastro, ônus se confere na fonte primária e base vazia não prova ausência de bem. Bem de família e impenhorabilidade são análise do advogado — sem promessa de encontrar bem ou garantir penhora.',
-            ],
+            ['Módulo 1 — Fundamentos OSINT','Fontes abertas, ciclo de inteligência, pergunta investigativa, confiabilidade, ética, LGPD e registro de fontes.'],
+            ['Módulo 2 — Ambiente seguro','Separação de identidades de pesquisa, navegador, contas, senhas/MFA, privacidade operacional e limites de perfil fictício/Tor.'],
+            ['Módulo 3 — Buscadores e descoberta','Operadores, dorks em fontes públicas, busca por imagem, alertas, arquivos/cache e uso crítico de IA.'],
+            ['Módulo 4 — Domínios e e-mail','RDAP/WHOIS, DNS, certificados, infraestrutura, cabeçalhos de e-mail e autenticação SPF/DKIM/DMARC.'],
+            ['Módulo 5 — SOCMINT, imagem e mapas','Username e perfis públicos, metadados, verificação de imagem/vídeo, telefone como pista e geolocalização responsável.'],
+            ['Módulo 6 — Pessoas e empresas','Nome, CPF/CNPJ e telefone como pivôs lícitos, sócios, vínculos, homônimos e matriz de identidade.'],
+            ['Módulo 7 — Bens e devedores','Investigação patrimonial, transparência, certidões, processos, leilões e registros oficiais — cadastro não é matrícula.'],
+            ['Módulo 8 — Blockchain, deep web e relatório','Rastreio público em blockchain, limites da deep web, preservação, cadeia de custódia e relatório circunstanciado.'],
           ].map(([title, text]) => (
             <article
               key={title}
@@ -314,12 +287,12 @@ export default function PremiumPage() {
             </p>
             <ul className="mt-5 space-y-2 text-sm leading-relaxed text-zinc-200">
               <li>Tudo do Essencial</li>
-              <li>14 aulas narradas na tela do Hunter, incl. Fase 2 (aulas 09–14: acolhimento, evidências, recebedor, bens/relatório/precificação, localizar com limites, registros públicos/bens)</li>
+              <li>24 aulas em 8 módulos técnicos (cerca de 1h15 em vídeo + estudo dirigido; 12h declaradas no total)</li>
               <li>Mapa de decisão, playbooks e dossiê do caso</li>
               <li>
                 <strong className="text-amber-300">Hunter Premium</strong> com código por e-mail
               </li>
-              <li>Pack de 29 ferramentas, planilha do caso e modelos de relatório</li>
+              <li>Pack de 43 ferramentas, planilha do caso e modelos de relatório</li>
               <li>Prova e certificado de curso livre</li>
             </ul>
             <a
