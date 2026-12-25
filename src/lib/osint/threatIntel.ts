@@ -2,7 +2,8 @@ import { DiscoveredEntity } from '../types';
 import { fetchWithRetry } from './utils';
 
 export async function checkAbuseChUrlhaus(
-  hostOrIp: string
+  hostOrIp: string,
+  authKey?: string
 ): Promise<DiscoveredEntity | null> {
   try {
     const body = new URLSearchParams({ host: hostOrIp });
@@ -10,7 +11,7 @@ export async function checkAbuseChUrlhaus(
       'https://urlhaus-api.abuse.ch/v1/host/',
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...(process.env.ABUSECH_AUTH_KEY ? { 'Auth-Key': process.env.ABUSECH_AUTH_KEY } : {}) },
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...((authKey?.trim() || process.env.ABUSECH_AUTH_KEY) ? { 'Auth-Key': authKey?.trim() || process.env.ABUSECH_AUTH_KEY! } : {}) },
         body: body.toString(),
       },
       { timeoutMs: 3000, retries: 0 }

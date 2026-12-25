@@ -277,7 +277,7 @@ export async function investigateIP(
       mergeResults(acc, await checkTeamCymru(ip), await checkOpenPhish(ip));
     })(),
     (async () => {
-      const threat = await checkAbuseChUrlhaus(ip);
+      const threat = await checkAbuseChUrlhaus(ip, apiKeys?.abuseChKey);
       if (threat) {
         sourceSummary.push('Abuse.ch URLhaus');
         discoveries.push(threat);

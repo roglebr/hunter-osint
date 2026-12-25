@@ -575,7 +575,7 @@ export async function investigateDomain(
   tasks.push((async () => {
     const acc: SourceResult = { discoveries, sourceSummary, updatedDetails, warnings };
     mergeResults(acc, await checkOpenPhish(domain));
-    const urlhaus = await checkAbuseChUrlhaus(domain);
+    const urlhaus = await checkAbuseChUrlhaus(domain, apiKeys?.abuseChKey);
     if (urlhaus) { sourceSummary.push('Abuse.ch URLhaus'); discoveries.push(urlhaus); }
   })());
   await Promise.allSettled(tasks);
