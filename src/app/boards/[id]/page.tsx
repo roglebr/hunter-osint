@@ -77,7 +77,7 @@ function BoardDetailContent() {
     );
   }
 
-  return <BoardWorkspace initialBoard={board} userId={user?.userId} />;
+  return <BoardWorkspace initialBoard={board} userId={user?.userId} isAdmin={Boolean(user?.isAdmin)} />;
 }
 
 export default function BoardDetailPage() {
