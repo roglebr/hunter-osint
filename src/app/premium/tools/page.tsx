@@ -16,7 +16,7 @@ async function PremiumTools() {
     return (
       <main style={{ maxWidth: 640, margin: '48px auto', padding: 24, fontFamily: 'system-ui' }}>
         <h1>Ferramentas Premium</h1>
-        <p>Área exclusiva de quem ativou o Hunter Premium com o código do Completo do Investigador OSINT Profissional — Pós-golpe: localizar pessoas, bens e registros públicos, preservar evidências e montar relatório.</p>
+        <p>Área exclusiva de quem ativou o Hunter Premium com o código do Completo do Investigador Digital Profissional — Pós-golpe: localizar pessoas, bens e registros públicos, preservar evidências e montar relatório.</p>
         <p><Link href="/premium">Ativar meu código Premium</Link></p>
       </main>
     );
