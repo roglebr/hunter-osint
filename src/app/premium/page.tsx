@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 
 const COURSE_URL = process.env.NEXT_PUBLIC_COURSE_URL || '';
 const SUPPORT_EMAIL = 'faleconoscorbs@gmail.com';
-const BUY_HREF = COURSE_URL || `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Quero Investigador OSINT Profissional')}`;
+const BUY_HREF = COURSE_URL || `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Quero Investigador Digital Profissional')}`;
 
 const BENEFITS = [
   {
@@ -87,13 +87,13 @@ export default function PremiumPage() {
           Curso + Hunter Premium
         </p>
         <h1 className="font-display text-4xl leading-tight sm:text-6xl">
-          Investigador OSINT Profissional
+          Investigador Digital Profissional
           <span className="mt-3 block text-2xl leading-snug text-amber-400 sm:text-4xl">
             Inteligência em fontes abertas para localizar bens, devedores, pessoas e empresas
           </span>
         </h1>
         <p className="mt-5 text-xl font-bold text-white sm:text-2xl">
-          Método técnico OSINT, do fundamento ao relatório patrimonial.
+          Método técnico de investigação digital, do fundamento ao relatório patrimonial.
         </p>
         <p className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-zinc-300 sm:text-lg">
           Formação técnica em fontes abertas: fundamentos e ciclo de inteligência, ambiente
@@ -103,7 +103,7 @@ export default function PremiumPage() {
           cerca de 1h15 em vídeo, mais guia e exercícios em estudo dirigido, total declarado
           de 12 horas. O Hunter básico continua grátis; o Premium, com investigação profunda
           e cruzamento, vem junto do curso{' '}
-          <strong className="text-white">Investigador OSINT Profissional</strong>.
+          <strong className="text-white">Investigador Digital Profissional</strong>.
         </p>
         <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <a
@@ -187,9 +187,9 @@ export default function PremiumPage() {
             </article>
           ))}
           <article className="rounded-2xl border border-amber-400/40 bg-amber-400/5 p-6 shadow-lg sm:col-span-2">
-            <h3 className="text-lg font-extrabold text-white">Curso Investigador OSINT Profissional</h3>
+            <h3 className="text-lg font-extrabold text-white">Curso Investigador Digital Profissional</h3>
             <p className="mt-2 text-sm leading-relaxed text-zinc-300">
-              24 aulas narradas em 8 módulos técnicos — fundamentos, ambiente seguro, buscadores, domínios/e-mail, SOCMINT/imagem/mapas, pessoas/empresas, bens/devedores e blockchain/deep web com limites —, guia técnico, checklist, modelos, planilha, prova e certificado de curso livre. Cerca de 1h15 em vídeo + estudo dirigido, total declarado de 12 horas.
+              24 aulas narradas em 8 módulos técnicos — fundamentos, ambiente seguro, buscadores, domínios/e-mail, Redes sociais/imagem/mapas, pessoas/empresas, bens/devedores e blockchain/deep web com limites —, guia técnico, checklist, modelos, planilha, prova e certificado de curso livre. Cerca de 1h15 em vídeo + estudo dirigido, total declarado de 12 horas.
             </p>
           </article>
         </div>
@@ -201,18 +201,18 @@ export default function PremiumPage() {
           Grade técnica
         </p>
         <h2 className="font-display mt-2 text-center text-2xl sm:text-3xl">
-          8 módulos, 24 aulas: técnica OSINT aplicada a bens e devedores
+          8 módulos, 24 aulas: técnica de investigação digital aplicada a bens e devedores
         </h2>
         <p className="mx-auto mt-3 max-w-2xl text-center text-sm leading-relaxed text-zinc-400">
           Cada módulo combina conceito, procedimento mão na massa no Hunter e no pack de 43 ferramentas, exercício com caso fictício, fonte primária e limite legal. O foco prático é localizar bens e devedores, sem abandonar pessoas, empresas e casos pós-golpe.
         </p>
         <div className="mt-8 grid gap-4 sm:grid-cols-2">
           {[
-            ['Módulo 1 — Fundamentos OSINT','Fontes abertas, ciclo de inteligência, pergunta investigativa, confiabilidade, ética, LGPD e registro de fontes.'],
+            ['Módulo 1 — Fundamentos da investigação digital','Fontes abertas, ciclo de inteligência, pergunta investigativa, confiabilidade, ética, LGPD e registro de fontes.'],
             ['Módulo 2 — Ambiente seguro','Separação de identidades de pesquisa, navegador, contas, senhas/MFA, privacidade operacional e limites de perfil fictício/Tor.'],
             ['Módulo 3 — Buscadores e descoberta','Operadores, dorks em fontes públicas, busca por imagem, alertas, arquivos/cache e uso crítico de IA.'],
             ['Módulo 4 — Domínios e e-mail','RDAP/WHOIS, DNS, certificados, infraestrutura, cabeçalhos de e-mail e autenticação SPF/DKIM/DMARC.'],
-            ['Módulo 5 — SOCMINT, imagem e mapas','Username e perfis públicos, metadados, verificação de imagem/vídeo, telefone como pista e geolocalização responsável.'],
+            ['Módulo 5 — Redes sociais, imagem e mapas','Username e perfis públicos, metadados, verificação de imagem/vídeo, telefone como pista e geolocalização responsável.'],
             ['Módulo 6 — Pessoas e empresas','Nome, CPF/CNPJ e telefone como pivôs lícitos, sócios, vínculos, homônimos e matriz de identidade.'],
             ['Módulo 7 — Bens e devedores','Investigação patrimonial, transparência, certidões, processos, leilões e registros oficiais — cadastro não é matrícula.'],
             ['Módulo 8 — Blockchain, deep web e relatório','Rastreio público em blockchain, limites da deep web, preservação, cadeia de custódia e relatório circunstanciado.'],
@@ -257,7 +257,7 @@ export default function PremiumPage() {
       <section className="mx-auto max-w-5xl px-5 pb-14">
         <h2 className="font-display text-center text-2xl sm:text-3xl">Como ter acesso</h2>
         <p className="mx-auto mt-3 max-w-2xl text-center text-sm leading-relaxed text-zinc-400">
-          O Hunter Premium é benefício de quem compra o Completo do Investigador OSINT
+          O Hunter Premium é benefício de quem compra o Completo do Investigador Digital
           Profissional. Pagamento aprovado, o código de acesso chega automaticamente no
           e-mail da compra. É formação e ferramenta de investigação: não é serviço de recuperação
           de dinheiro nem de localização de pessoas.
@@ -270,7 +270,7 @@ export default function PremiumPage() {
               <span className="text-sm font-semibold text-zinc-400"> pagamento único</span>
             </p>
             <ul className="mt-5 space-y-2 text-sm leading-relaxed text-zinc-300">
-              <li>Guia Investigador OSINT Profissional completo</li>
+              <li>Guia Investigador Digital Profissional completo</li>
               <li>Checklist de acolhimento e preservação, roteiro MED/BO e modelos de cobrança</li>
               <li>Exercícios práticos de caso ocorrido no Hunter básico</li>
               <li className="text-zinc-500">Sem Hunter Premium</li>
@@ -337,7 +337,7 @@ export default function PremiumPage() {
           ) : (
             <>
               <p className="mt-3 text-sm leading-relaxed text-zinc-400">
-                Comprou o Completo do Investigador OSINT Profissional? O
+                Comprou o Completo do Investigador Digital Profissional? O
                 código chega automaticamente no e-mail da compra aprovada. Cole aqui para liberar
                 o Premium neste navegador e abrir mapa, playbooks, dossiê e ferramentas.
               </p>
