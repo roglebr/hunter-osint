@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getServerSession } from '@/lib/auth';
+import { hasPremium } from '@/lib/premium';
 import { fetchWithRetry } from '@/lib/osint/utils';
 
 export type PlatformCategory = 'Social' | 'Dev & Tech' | 'Criadores' | 'Games' | 'Links';
@@ -65,6 +66,7 @@ export function normalizeUsername(raw: string): string {
 
 export async function GET(req: NextRequest) {
   const session = await getServerSession();
+  if (!(await hasPremium())) return new Response('Premium required: ative seu código em /premium', { status: 403 });
   if (!session) {
     return new Response('Unauthorized', { status: 401 });
   }
