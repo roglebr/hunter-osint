@@ -10,10 +10,10 @@ import DossieClient from './DossieClient';
 export default function MapaPage(){return <Suspense fallback={<main style={{padding:24}}>Carregando…</main>}><Mapa/></Suspense>}
 async function Mapa(){
  await connection();
- if(!(await hasPremium())) return <main style={{maxWidth:640,margin:'48px auto',padding:24,fontFamily:'system-ui'}}><h1>Mapa Premium</h1><p>Área exclusiva de quem ativou o Hunter Premium com o código do Completo do Investigador OSINT Profissional — Pós-golpe: localizar pessoas, bens e registros públicos, preservar evidências e montar relatório.</p><p><Link href="/premium">Ativar meu código Premium</Link></p></main>;
+ if(!(await hasPremium())) return <main style={{maxWidth:640,margin:'48px auto',padding:24,fontFamily:'system-ui'}}><h1>Mapa Premium</h1><p>Área exclusiva de quem ativou o Hunter Premium com o código do Completo do Investigador Digital Profissional — Pós-golpe: localizar pessoas, bens e registros públicos, preservar evidências e montar relatório.</p><p><Link href="/premium">Ativar meu código Premium</Link></p></main>;
  const items=[...PLAYBOOKS.map(p=>({id:'pb-'+p.id,label:p.title})),...PREMIUM_PACK.map(t=>({id:'tool-'+t.id,label:t.name}))];
  return <main style={{maxWidth:1000,margin:'0 auto',padding:'40px 24px',fontFamily:'system-ui',color:'#e4e4e7',background:'#050505'}}>
-  <p style={{color:'#fbbf24',letterSpacing:2,fontWeight:800}}>INVESTIGADOR OSINT PROFISSIONAL · HUNTER PREMIUM</p>
+  <p style={{color:'#fbbf24',letterSpacing:2,fontWeight:800}}>INVESTIGADOR DIGITAL PROFISSIONAL · HUNTER PREMIUM</p>
   <h1 style={{color:'#fff',fontSize:44,lineHeight:1.05}}>Acolher. Preservar. Investigar.<br/><span style={{color:'#f59e0b'}}>Mapa, playbooks e dossiê.</span></h1>
   <p>O golpe ou a dívida já aconteceu: acolha sem culpar, preserve a prova, acione MED e boletim de ocorrência, investigue recebedor, empresa e bens em fontes públicas e feche com relatório para cobrar ou judicializar. Prevenção vem depois, como etapa secundária. Sem promessa de recuperar dinheiro ou localizar qualquer pessoa.</p>
   <p><Link href="/premium/tools" style={{color:'#fbbf24'}}>Abrir pack Premium de 43 ferramentas →</Link></p>
