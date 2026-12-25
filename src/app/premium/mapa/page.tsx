@@ -4,6 +4,7 @@ import { connection } from 'next/server';
 import { hasPremium } from '@/lib/premium';
 import { PREMIUM_PACK } from '@/lib/premiumPack';
 import { DECISION_MAP, PLAYBOOKS } from '@/lib/premiumPlaybooks';
+import { ADVANCED_DORK_SETS } from '@/lib/dorksPremium';
 import DossieClient from './DossieClient';
 
 // Server gate: sem Premium, mapa/playbooks/pack nem são renderizados.
@@ -25,6 +26,14 @@ async function Mapa(){
    <ol>{p.steps.map(s=><li key={s} style={{margin:'6px 0'}}>{s}</li>)}</ol>
    <p><strong>Verificação cruzada:</strong> {p.cross}</p><p><strong>Confiança:</strong> {p.confidence}</p>
    <p style={{color:'#fca5a5'}}><strong>Quando parar:</strong> {p.stop}</p><p style={{color:'#a1a1aa'}}><strong>Limite legal:</strong> {p.limit}</p>
+  </article>)}</div>
+  <h2 style={{color:'#fff',marginTop:36}}>Dorks avançadas por caso — sequência pronta</h2>
+  <p style={{color:'#a1a1aa'}}>O gerador público em <Link href="/dorks" style={{color:'#fbbf24'}}>/dorks</Link> monta a consulta avulsa; aqui ficam as sequências por situação, na ordem de uso. Troque os trechos entre [colchetes] pelos dados públicos do caso e rode uma de cada vez, registrando data, consulta e o que cada resultado prova — e o que não prova. Só página pública indexada: sem vazamento, sem área restrita, sem dado pessoal privado.</p>
+  <div style={{display:'grid',gap:16}}>{ADVANCED_DORK_SETS.map(s=><article key={s.id} style={{background:'#0c0a09',border:'1px solid #44403c',borderRadius:16,padding:20}}>
+   <h3 style={{color:'#fff',fontSize:22,marginTop:0}}>{s.title}</h3>
+   <p><strong>Quando usar:</strong> {s.when}</p>
+   <ol>{s.steps.map(st=><li key={st.query} style={{margin:'10px 0'}}><code style={{display:'block',background:'#000',border:'1px solid #333',borderRadius:10,padding:'8px 12px',color:'#fde68a',wordBreak:'break-all'}}>{st.query}</code><span style={{color:'#a1a1aa',fontSize:14}}>{st.why}</span></li>)}</ol>
+   <p style={{color:'#fca5a5'}}><strong>Ponto de parada:</strong> {s.stop}</p>
   </article>)}</div>
   <DossieClient items={items}/>
  </main>;

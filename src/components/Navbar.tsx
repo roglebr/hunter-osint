@@ -62,6 +62,13 @@ export function Navbar({ lang = 'pt', onToggleLang, showBoardLink = true }: Navb
             {lang === 'en' ? 'Platforms' : 'Plataformas'}
           </Link>
 
+          <Link
+            href="/dorks"
+            className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/60 px-3.5 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+          >
+            {lang === 'en' ? 'Google Dorks' : 'Dorks Google'}
+          </Link>
+
           <Link href="/premium" className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-3.5 py-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200 transition">Premium</Link>
           <Link
             href="/docs"

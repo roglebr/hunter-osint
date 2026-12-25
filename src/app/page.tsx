@@ -315,6 +315,9 @@ export default function HomePage() {
           <Link href="/docs" className="hover:text-zinc-300 underline">
             {isPt ? 'Documentação' : 'Docs'}
           </Link>
+          <Link href="/dorks" className="hover:text-zinc-300 underline">
+            {isPt ? 'Gerador de Dorks' : 'Dork Generator'}
+          </Link>
         </div>
       </footer>
     </div>
