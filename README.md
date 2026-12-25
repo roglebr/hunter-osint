@@ -52,6 +52,9 @@ O suporte já está no código e fica **desligado** enquanto as variáveis de am
 5. Aguarde a aprovação do site pelo Google. Sem slot IDs, só o script carrega (dá para usar Auto Ads pelo painel); com slot IDs, aparece 1 bloco rotulado "Publicidade" na home, em /docs e em /tools.
 6. Nunca clique nos próprios anúncios nem peça cliques — viola a política do AdSense. Anúncios não aparecem em /login, no quadro investigativo nem em /configuracoes.
 
+## Chaves de API do administrador
+`/configuracoes` e `/api/user/keys` são exclusivos do administrador (`ADMIN_EMAIL`, padrão `faleconoscorbs@gmail.com`); outros usuários recebem redirect/403 sem campos nem valores. O admin vê só status mascarado. As chaves salvas são resolvidas no servidor e usadas nas investigações de todos os usuários — nunca retornam ao navegador de não-admin nem são aceitas do cliente. Para disponibilidade global é necessário Upstash/KV (`UPSTASH_REDIS_REST_URL/TOKEN` ou `KV_REST_API_URL/TOKEN`): sem ele, o cookie criptografado só existe no navegador do admin. Alternativa global: envs de provedor no servidor (ex.: `SERPAPI_API_KEY`, `VIRUSTOTAL_API_KEY`, `SHODAN_API_KEY`, `ABUSECH_AUTH_KEY`). Atenção a custo/rate limit: o consumo de todos os usuários cai na cota do administrador.
+
 ## Hunter Premium
 Básico grátis: consultas essenciais (até 15 itens, sem busca profunda/cruzamento). Premium (código individual do comprador do curso Completo, ativar em `/premium`): investigação profunda, Maigret/scans completos, relatório/exportação. Bloqueio no servidor.
 Configurar na Vercel: `PREMIUM_SESSION_SECRET`, `PREMIUM_ADMIN_SECRET`, `PREMIUM_CODE_HASHES` (códigos manuais antigos, hashes, nunca códigos).
