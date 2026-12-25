@@ -130,6 +130,67 @@ export default function ConfiguracoesPage() {
       placeholder: 'shodan-key',
     },
     {
+      key: 'serpApiKey',
+      label: 'SerpApi (Busca Web Real e Google Lens)',
+      cost: 'Plano Gratuito',
+      url: 'https://serpapi.com/manage-api-key',
+      urlLabel: 'Abrir painel oficial da SerpApi',
+      steps: [
+        'Crie a conta gratuita ou faça login na SerpApi.',
+        'No painel, abra "Manage API key", copie sua chave e cole abaixo.',
+      ],
+      placeholder: 'serpapi-key',
+    },
+    {
+      key: 'googleSearchKey',
+      label: 'Google Custom Search — API Key (Busca Web)',
+      cost: 'Cota Gratuita (clientes existentes)',
+      url: 'https://developers.google.com/custom-search/v1/introduction',
+      urlLabel: 'Abrir documentação oficial do Google',
+      steps: [
+        'Siga a documentação oficial para criar/configurar o Programmable Search Engine e obter a API key.',
+        'Cole somente a API key abaixo; o Search Engine ID (cx) vai no campo seguinte.',
+        'Atenção: o Google informa que a Custom Search JSON API não está disponível para novos clientes e será descontinuada em 01/01/2027; se sua conta não tiver acesso, use a SerpApi.',
+      ],
+      placeholder: 'google-api-key',
+    },
+    {
+      key: 'googleSearchCx',
+      label: 'Google Custom Search — Search Engine ID (cx)',
+      cost: 'Cota Gratuita (clientes existentes)',
+      url: 'https://developers.google.com/custom-search/v1/introduction',
+      urlLabel: 'Ver onde encontrar o cx na documentação oficial',
+      steps: [
+        'No Programmable Search Engine, abra Overview → Basic.',
+        'Copie o Search Engine ID (parâmetro cx) e cole abaixo. Ele só funciona junto da API key acima.',
+      ],
+      placeholder: 'cx (Search Engine ID)',
+    },
+    {
+      key: 'abuseIpdbKey',
+      label: 'AbuseIPDB (Reputação e Abuso de IP)',
+      cost: 'Plano Gratuito',
+      url: 'https://www.abuseipdb.com/register',
+      urlLabel: 'Criar conta gratuita no AbuseIPDB',
+      steps: [
+        'Registre a conta gratuita e confirme o e-mail.',
+        'Nas configurações da conta/API, crie uma API key v2 e cole abaixo.',
+      ],
+      placeholder: 'abuseipdb-key',
+    },
+    {
+      key: 'abuseChKey',
+      label: 'Abuse.ch URLhaus — Auth-Key (Malware/Phishing)',
+      cost: 'Gratuita (Opcional)',
+      url: 'https://urlhaus-api.abuse.ch/',
+      urlLabel: 'Abrir documentação oficial da URLhaus API',
+      steps: [
+        'Na documentação oficial, use o link do abuse.ch Authentication Portal para obter sua Auth-Key gratuita.',
+        'Cole a Auth-Key abaixo; ela é enviada somente pelo servidor no cabeçalho Auth-Key.',
+      ],
+      placeholder: 'Auth-Key',
+    },
+    {
       key: 'intelbaseKey',
       label: 'Lookup de e-mail/username (chave própria — plano pago)',
       cost: 'Paga (Plano Max+)',
@@ -200,7 +261,7 @@ export default function ConfiguracoesPage() {
         <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 flex gap-3 text-xs text-zinc-300">
           <ShieldAlert className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
           <span>
-            Todas as buscas da Fase 1 (RDAP, DNS, crt.sh, urlscan, Wayback, Photon Crawler, Abuse.ch, BrasilAPI, ViaCEP, Querido Diário, WhatsMyName, Cripto BTC/ETH, ip-api, Gravatar e XposedOrNot) funcionam sem nenhuma chave.
+            Todas as buscas da Fase 1 (RDAP, DNS, crt.sh, urlscan, Wayback, Photon Crawler, BrasilAPI, ViaCEP, Querido Diário, WhatsMyName, Cripto BTC/ETH, ip-api, Gravatar, XposedOrNot, MTE Cadastro de Empregadores, CVM Dados Abertos, OpenPhish, OpenPGP, Câmara/Senado Dados Abertos e Team Cymru ASN) funcionam sem nenhuma chave. A Abuse.ch URLhaus é opcional e usa a Auth-Key gratuita abaixo.
           </span>
         </div>
 
