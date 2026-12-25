@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { getServerSession } from '@/lib/auth';
+import { hasPremium } from '@/lib/premium';
 import { queryIntelBaseEmail } from '@/lib/osint/intelbaseLookup';
 import { getCloudKeys } from '@/lib/serverKeys';
 import { fetchWithRetry } from '@/lib/osint/utils';
@@ -35,6 +36,7 @@ const DISPOSABLE_DOMAINS = new Set([
 
 export async function GET(req: NextRequest) {
   const session = await getServerSession();
+  if (!(await hasPremium())) return new Response('Premium required: ative seu código em /premium', { status: 403 });
   if (!session) {
     return new Response('Unauthorized', { status: 401 });
   }
