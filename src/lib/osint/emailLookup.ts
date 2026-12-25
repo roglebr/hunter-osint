@@ -4,6 +4,7 @@ import { queryIntelBaseEmail } from './intelbaseLookup';
 import { fetchJson, fetchWithRetry } from './utils';
 import { webSearch } from './webSearch';
 import { checkEmailHolehe } from './holehe';
+import { checkOpenPgp, mergeResults, SourceResult } from './debtorScam';
 
 const FREE_PROVIDERS = new Set([
   'gmail.com',
@@ -376,6 +377,10 @@ export async function investigateEmail(
 
   await Promise.allSettled(tasks);
 
+  {
+    const acc: SourceResult = { discoveries, sourceSummary, updatedDetails, warnings };
+    mergeResults(acc, await checkOpenPgp(email));
+  }
   const web = await webSearch(`"${email}"`, apiKeys, 'Menção web ao e-mail');
   discoveries.push(...web.discoveries);
   sourceSummary.push(...web.sourceSummary);

@@ -10,7 +10,7 @@ export async function checkAbuseChUrlhaus(
       'https://urlhaus-api.abuse.ch/v1/host/',
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...(process.env.ABUSECH_AUTH_KEY ? { 'Auth-Key': process.env.ABUSECH_AUTH_KEY } : {}) },
         body: body.toString(),
       },
       { timeoutMs: 3000, retries: 0 }

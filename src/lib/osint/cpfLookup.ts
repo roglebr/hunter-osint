@@ -1,6 +1,7 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchJson, formatCPF, isValidCPF, onlyDigits } from './utils';
 import { webSearch } from './webSearch';
+import { checkMte, mergeResults, officialPivots, SourceResult } from './debtorScam';
 
 const CPF_REGION_BY_9TH_DIGIT: Record<string, string> = {
   '0': 'RS',
@@ -126,6 +127,11 @@ export async function investigateCPF(
     warnings.push('Configure a chave gratuita do Portal da Transparência em Configurações para consultar servidor federal e sanções (CEIS/CNEP) por CPF.');
   }
 
+  {
+    const acc: SourceResult = { discoveries, sourceSummary, updatedDetails, warnings };
+    mergeResults(acc, await checkMte(digits));
+    discoveries.push(...officialPivots(formatted, { document: formatted }).slice(0, 1));
+  }
   const web = await webSearch(`"${formatted}" OR "${masked}" OR "${maskedAlt}"`, apiKeys, 'Menção web ao CPF');
   discoveries.push(...web.discoveries);
   sourceSummary.push(...web.sourceSummary);

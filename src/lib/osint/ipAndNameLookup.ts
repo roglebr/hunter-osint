@@ -1,5 +1,6 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
 import { checkAbuseChUrlhaus } from './threatIntel';
+import { checkCamara, checkCvm, checkMte, checkOpenPhish, checkSenado, checkTeamCymru, mergeResults, officialPivots, SourceResult } from './debtorScam';
 import { fetchWithRetry } from './utils';
 import { webSearch } from './webSearch';
 import { isUncommonSurname, partnerOtherCompanies, partnerSanctionsAndServant, surnameOf } from './crossData';
@@ -271,6 +272,10 @@ export async function investigateIP(
 
   // Threat Intel (Abuse.ch URLhaus) + Shodan InternetDB + HackerTarget Reverse IP + AlienVault OTX
   await Promise.allSettled([
+    (async () => {
+      const acc: SourceResult = { discoveries, sourceSummary, updatedDetails, warnings };
+      mergeResults(acc, await checkTeamCymru(ip), await checkOpenPhish(ip));
+    })(),
     (async () => {
       const threat = await checkAbuseChUrlhaus(ip);
       if (threat) {
@@ -606,6 +611,12 @@ export async function investigateName(rawInput: string, apiKeys?: UserApiKeys): 
     })(),
   ]);
 
+  {
+    const acc: SourceResult = { discoveries, sourceSummary, updatedDetails: extraNameDetails, warnings: warningsCross };
+    const [mte, camara, senado] = await Promise.all([checkMte(name), checkCamara(name), checkSenado(name)]);
+    mergeResults(acc, mte, camara, senado);
+    discoveries.push(...officialPivots(name));
+  }
   return {
     discoveries,
     sourceSummary,
@@ -690,6 +701,12 @@ export async function investigateCompany(rawInput: string, apiKeys?: UserApiKeys
     // Non-fatal
   }
 
+  {
+    const acc: SourceResult = { discoveries, sourceSummary, updatedDetails: {}, warnings: qdWarnings };
+    const [mte, cvm] = await Promise.all([checkMte(company), checkCvm(company)]);
+    mergeResults(acc, mte, cvm);
+    discoveries.push(...officialPivots(company, { fuel: /combust|posto|petroleo/i.test(company) }));
+  }
   return {
     discoveries,
     sourceSummary,

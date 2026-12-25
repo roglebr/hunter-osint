@@ -4,6 +4,8 @@ import { investigateDnstwist } from './dnstwist';
 import { investigateCisaKev } from './cisaKev';
 import { investigateEmailSecurity } from './emailSecurity';
 import { investigateSubdomains } from './subdomains';
+import { checkOpenPhish, mergeResults, SourceResult } from './debtorScam';
+import { checkAbuseChUrlhaus } from './threatIntel';
 
 interface RdapResponse {
   ldhName?: string;
@@ -570,6 +572,12 @@ export async function investigateDomain(
     })()
   );
 
+  tasks.push((async () => {
+    const acc: SourceResult = { discoveries, sourceSummary, updatedDetails, warnings };
+    mergeResults(acc, await checkOpenPhish(domain));
+    const urlhaus = await checkAbuseChUrlhaus(domain);
+    if (urlhaus) { sourceSummary.push('Abuse.ch URLhaus'); discoveries.push(urlhaus); }
+  })());
   await Promise.allSettled(tasks);
   const [dnstwistResult, kevResult, emailSecurityResult, subdomainsResult] = await Promise.all([
     dnstwistPromise,

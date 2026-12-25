@@ -1,6 +1,7 @@
 import { DiscoveredEntity, UserApiKeys } from '../types';
 import { fetchJson, fetchWithRetry, formatCNPJ, isValidCNPJ, onlyDigits } from './utils';
 import { kinshipHypotheses, partnerOtherCompanies, partnerSanctionsAndServant, sharedContactCrossing } from './crossData';
+import { checkCvm, checkMte, mergeResults, officialPivots, SourceResult } from './debtorScam';
 
 interface BrasilApiCnpj {
   cnpj: string;
@@ -388,6 +389,11 @@ export async function investigateCNPJ(
     warnings.push('Portal da Transparência (API): configure a chave em Configurações.');
   }
 
+  extras.push((async () => {
+    const acc: SourceResult = { discoveries, sourceSummary, updatedDetails, warnings };
+    const [mte, cvm] = await Promise.all([checkMte(digits), checkCvm(digits)]);
+    mergeResults(acc, mte, cvm);
+  })());
   await Promise.allSettled(extras);
 
   // 4. Cruzamento de dados: sócios, parentesco (hipótese), contato compartilhado
@@ -423,6 +429,7 @@ export async function investigateCNPJ(
       source: 'OSINT Pivot',
       confidence: 'provável',
     },
+    ...officialPivots(data.razaoSocial, { document: formatted, fuel: /combust|posto|petroleo|gasolina/i.test(`${data.cnae ?? ''} ${data.razaoSocial}`) }),
     {
       type: 'social',
       label: 'PNCP (Contratações Públicas)',
