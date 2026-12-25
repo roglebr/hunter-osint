@@ -131,13 +131,13 @@ export default function ConfiguracoesPage() {
     },
     {
       key: 'intelbaseKey',
-      label: 'IntelBase (Email & Username Lookup — Plano Max/Enterprise)',
+      label: 'Lookup de e-mail/username (chave própria — plano pago)',
       cost: 'Paga (Plano Max+)',
-      url: 'https://intelbase.is/docs',
-      urlLabel: 'Abrir documentação da API IntelBase',
+      url: '/premium/tools',
+      urlLabel: 'Ver ferramentas Premium',
       steps: [
-        'Obtenha sua API key no painel IntelBase (plano Max ou Enterprise).',
-        'Atenção: a IntelBase exige IP Whitelisting nas configurações da conta deles.',
+        'Obtenha sua API key no painel do provedor (plano pago compatível).',
+        'Atenção: o provedor exige IP Whitelisting nas configurações da conta.',
       ],
       placeholder: 'in_...',
     },
