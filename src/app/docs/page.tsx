@@ -38,6 +38,16 @@ const GUIDES = [
       'Queries Brazilian corporate registry via BrasilAPI (partners QSA, contacts, ZIP) with automatic ReceitaWS fallback, public contracts on Compras.gov.br, municipal gazettes via Querido Diário, and CEIS sanctions with a user Transparency Portal key.',
   },
   {
+    titlePt: 'Devedor & Golpe (MTE + CVM + OpenPhish + Câmara/Senado + OpenPGP + Team Cymru)',
+    titleEn: 'Debtor & Scam (MTE + CVM + OpenPhish + Chamber/Senate + OpenPGP + Team Cymru)',
+    statusPt: 'Fase 1 — Sem chave',
+    statusEn: 'Phase 1 — No key',
+    descPt:
+      'CNPJ/CPF/nome/empresa: Cadastro de Empregadores do MTE (trabalho análogo ao escravo, lista oficial vigente com versão) e cadastro CVM de companhias abertas; nome também cruza Câmara e Senado (mandato federal, homônimo é hipótese). Domínio/IP: feed OpenPhish de phishing ativo e URLhaus; IP ganha ASN/prefixo Team Cymru via DNS público; e-mail ganha chave pública OpenPGP. PGFN dívida ativa, INPI marcas, BNDES e ANP não têm API gratuita de consulta: entram como pivô oficial para conferência manual, sem afirmar ausência. Fonte bloqueada = inconclusivo.',
+    descEn:
+      'CNPJ/CPF/name/company: MTE employer registry (slave-like labor, current official list with version) and CVM listed-company registry; names also cross Chamber and Senate (federal mandate, homonym is a hypothesis). Domain/IP: OpenPhish active-phishing feed and URLhaus; IP gains Team Cymru ASN/prefix via public DNS; email gains OpenPGP public key. PGFN federal debt, INPI trademarks, BNDES and ANP have no free query API: they appear as official pivots for manual checking, never as proven absence. Blocked source = inconclusive.',
+  },
+  {
     titlePt: 'CEP / Endereço (BrasilAPI CEP v2 + ViaCEP)',
     titleEn: 'ZIP / CEP Address (BrasilAPI CEP v2 + ViaCEP)',
     statusPt: 'Fase 1 — Sem chave',
