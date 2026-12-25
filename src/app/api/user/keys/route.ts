@@ -1,50 +1,80 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from '@/lib/auth';
+import { getServerSession, isAdminSession } from '@/lib/auth';
 import {
+  ApiKeyField,
   encryptKeys,
-  getCloudKeys,
+  getAdminApiKeys,
   KEYS_COOKIE_NAME,
-  saveCloudKeys,
+  maskApiKeys,
+  mergeApiKeyUpdate,
+  saveAdminApiKeys,
 } from '@/lib/serverKeys';
-import { UserApiKeys } from '@/lib/types';
+
+const NO_STORE = { 'Cache-Control': 'no-store' };
+
+function forbidden() {
+  const res = NextResponse.json(
+    { error: 'Acesso restrito ao administrador.' },
+    { status: 403, headers: NO_STORE }
+  );
+  // Purge any legacy per-user key cookie from this browser.
+  res.cookies.set(KEYS_COOKIE_NAME, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 0,
+  });
+  return res;
+}
 
 export async function GET() {
   const session = await getServerSession();
   if (!session) {
-    return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+    return NextResponse.json(
+      { error: 'Não autenticado.' },
+      { status: 401, headers: NO_STORE }
+    );
   }
+  if (!isAdminSession(session)) return forbidden();
 
-  const { keys, storageMode } = await getCloudKeys(session.userId);
-  return NextResponse.json({ keys, storageMode });
+  const { keys, storageMode, globallyAvailable } = await getAdminApiKeys(session);
+  // Admin sees only masked status — raw keys never return to any client.
+  return NextResponse.json(
+    { keys: maskApiKeys(keys), storageMode, globallyAvailable },
+    { headers: NO_STORE }
+  );
 }
 
 export async function PUT(req: NextRequest) {
   const session = await getServerSession();
   if (!session) {
-    return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+    return NextResponse.json(
+      { error: 'Não autenticado.' },
+      { status: 401, headers: NO_STORE }
+    );
   }
+  if (!isAdminSession(session)) return forbidden();
 
   try {
-    const body = (await req.json()) as { keys?: UserApiKeys };
-    const cleanKeys: UserApiKeys = {
-      transparenciaKey: body.keys?.transparenciaKey?.trim() || undefined,
-      datajudKey: body.keys?.datajudKey?.trim() || undefined,
-      hibpKey: body.keys?.hibpKey?.trim() || undefined,
-      virustotalKey: body.keys?.virustotalKey?.trim() || undefined,
-      shodanKey: body.keys?.shodanKey?.trim() || undefined,
-      serpApiKey: body.keys?.serpApiKey?.trim() || undefined,
-      googleSearchKey: body.keys?.googleSearchKey?.trim() || undefined,
-      googleSearchCx: body.keys?.googleSearchCx?.trim() || undefined,
-      abuseIpdbKey: body.keys?.abuseIpdbKey?.trim() || undefined,
-      abuseChKey: body.keys?.abuseChKey?.trim() || undefined,
-      intelbaseKey: body.keys?.intelbaseKey?.trim() || undefined,
+    const body = (await req.json()) as {
+      keys?: Partial<Record<ApiKeyField, string | null>>;
     };
+    const current = await getAdminApiKeys(session);
+    const nextKeys = mergeApiKeyUpdate(current.keys, body.keys);
+    const { storageMode, globallyAvailable } = await saveAdminApiKeys(nextKeys);
 
-    const storageMode = await saveCloudKeys(session.userId, cleanKeys);
-    const encrypted = encryptKeys(cleanKeys);
-
-    const res = NextResponse.json({ ok: true, storageMode });
-    res.cookies.set(KEYS_COOKIE_NAME, encrypted, {
+    const res = NextResponse.json(
+      {
+        ok: true,
+        keys: maskApiKeys(nextKeys),
+        storageMode,
+        globallyAvailable,
+      },
+      { headers: NO_STORE }
+    );
+    // Backup in the admin's own browser only; global availability needs Upstash.
+    res.cookies.set(KEYS_COOKIE_NAME, encryptKeys(nextKeys), {
       httpOnly: true,
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
@@ -55,7 +85,7 @@ export async function PUT(req: NextRequest) {
   } catch {
     return NextResponse.json(
       { error: 'Erro ao salvar chaves.' },
-      { status: 500 }
+      { status: 500, headers: NO_STORE }
     );
   }
 }
