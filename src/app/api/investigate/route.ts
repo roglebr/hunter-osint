@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth';
+import { hasPremium } from '@/lib/premium';
 import { getCloudKeys } from '@/lib/serverKeys';
 import {
   getCachedInvestigationPersistent,
@@ -34,7 +35,9 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = (await req.json()) as InvestigateRequest;
-    const { type, value, includeMockFallback = false, apiKeys: clientKeys } = body;
+    const { type, value, includeMockFallback = false, apiKeys: clientKeys, depth = 'basic' } = body;
+    const premium = await hasPremium();
+    if (depth === 'premium' && !premium) return NextResponse.json({ error: 'Investigação profunda é Premium. Ative seu código em /premium.' }, { status: 403 });
     const { keys: serverKeys } = await getCloudKeys(session.userId);
     const apiKeys = { ...serverKeys, ...(clientKeys ?? {}) };
 
@@ -51,7 +54,7 @@ export async function POST(req: NextRequest) {
       .update(JSON.stringify(apiKeys ?? {}) + String(includeMockFallback))
       .digest('hex')
       .slice(0, 8);
-    const cacheKey = `${type}:${normalizedValue}:${keyFingerprint}`;
+    const cacheKey = `${type}:${normalizedValue}:${keyFingerprint}:${premium && depth==='premium' ? 'premium' : 'basic'}`;
 
     const cached = await getCachedInvestigationPersistent(cacheKey);
     if (cached) {
@@ -176,12 +179,14 @@ export async function POST(req: NextRequest) {
       };
     });
 
+    const isPremiumResult = premium && depth === 'premium';
+    const visibleDiscoveries = isPremiumResult ? stampedDiscoveries : stampedDiscoveries.filter(d=>!/maigret|cruzamento/i.test(d.source)).slice(0,15);
     const payload: InvestigateResponse = {
       query: { type, value: value.trim(), normalizedValue },
       sourceSummary: Array.from(new Set(result.sourceSummary)),
       updatedSourceDetails: result.updatedDetails,
-      discoveries: stampedDiscoveries,
-      warnings: Array.from(new Set(result.warnings)),
+      discoveries: visibleDiscoveries,
+      warnings: Array.from(new Set([...result.warnings, ...(isPremiumResult?[]:['Hunter básico: resultado essencial (até 15 itens, sem busca profunda/cruzamento). Premium libera investigação completa.'])])),
       cached: false,
       fetchedAt: now,
     };
