@@ -16,7 +16,7 @@ async function Mapa(){
   <p style={{color:'#fbbf24',letterSpacing:2,fontWeight:800}}>INVESTIGADOR OSINT PROFISSIONAL · HUNTER PREMIUM</p>
   <h1 style={{color:'#fff',fontSize:44,lineHeight:1.05}}>Acolher. Preservar. Investigar.<br/><span style={{color:'#f59e0b'}}>Mapa, playbooks e dossiê.</span></h1>
   <p>O golpe ou a dívida já aconteceu: acolha sem culpar, preserve a prova, acione MED e boletim de ocorrência, investigue recebedor, empresa e bens em fontes públicas e feche com relatório para cobrar ou judicializar. Prevenção vem depois, como etapa secundária. Sem promessa de recuperar dinheiro ou localizar qualquer pessoa.</p>
-  <p><Link href="/premium/tools" style={{color:'#fbbf24'}}>Abrir pack Premium de 29 ferramentas →</Link></p>
+  <p><Link href="/premium/tools" style={{color:'#fbbf24'}}>Abrir pack Premium de 43 ferramentas →</Link></p>
   <h2 style={{color:'#fff'}}>Mapa do caso ocorrido, por etapa</h2>
   <div style={{display:'grid',gap:12,gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))'}}>{DECISION_MAP.map(m=><section key={m.task} style={{background:'#111',border:'1px solid #333',borderRadius:14,padding:16}}><h3 style={{color:'#fbbf24',marginTop:0}}>{m.task}</h3><p><strong>{m.ask}</strong></p><p style={{color:'#a1a1aa'}}>{m.route}</p></section>)}</div>
   <h2 style={{color:'#fff',marginTop:36}}>Playbooks — pós-golpe e devedor primeiro</h2>
