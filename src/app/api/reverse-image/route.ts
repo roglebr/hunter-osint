@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import exifr from 'exifr';
 import { getServerSession } from '@/lib/auth';
-import { getCloudKeys } from '@/lib/serverKeys';
+import { getAdminApiKeys } from '@/lib/serverKeys';
 import { fetchWithTimeout } from '@/lib/osint/utils';
 
 function isPrivateHost(hostname: string): boolean {
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = (await req.json()) as { imageUrl?: string; serpapiKey?: string };
+    const body = (await req.json()) as { imageUrl?: string };
     const rawUrl = (body.imageUrl || '').trim();
     if (!rawUrl) {
       return NextResponse.json({ error: 'Informe a URL da imagem.' }, { status: 400 });
@@ -99,8 +99,8 @@ export async function POST(req: NextRequest) {
     }
 
     // Optional Phase 2: SerpApi Google Lens live matches
-    const { keys: serverKeys } = await getCloudKeys(session.userId);
-    const serpApiKey = body.serpapiKey?.trim() || serverKeys.serpApiKey;
+    const { keys: serverKeys } = await getAdminApiKeys(session);
+    const serpApiKey = serverKeys.serpApiKey;
     let visualMatches: Array<{ title?: string; link?: string; source?: string; thumbnail?: string }> = [];
 
     if (serpApiKey) {
