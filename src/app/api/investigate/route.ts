@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth';
 import { hasPremium } from '@/lib/premium';
 import { isPremiumPackDiscovery, premiumPackPivots } from '@/lib/premiumPack';
-import { getCloudKeys } from '@/lib/serverKeys';
+import { getAdminApiKeys } from '@/lib/serverKeys';
 import {
   getCachedInvestigationPersistent,
   normalizeEntityValue,
@@ -36,11 +36,12 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = (await req.json()) as InvestigateRequest;
-    const { type, value, includeMockFallback = false, apiKeys: clientKeys, depth = 'basic' } = body;
+    const { type, value, includeMockFallback = false, depth = 'basic' } = body;
     const premium = await hasPremium();
     if (depth === 'premium' && !premium) return NextResponse.json({ error: 'Investigação profunda é Premium. Ative seu código em /premium.' }, { status: 403 });
-    const { keys: serverKeys } = await getCloudKeys(session.userId);
-    const apiKeys = { ...serverKeys, ...(clientKeys ?? {}) };
+    // Provider keys are admin-managed and resolved server-side for every
+    // user; any apiKeys sent by a client are ignored.
+    const { keys: apiKeys } = await getAdminApiKeys(session);
 
     if (!type || !value?.trim()) {
       return NextResponse.json(
@@ -200,7 +201,7 @@ export async function POST(req: NextRequest) {
     await setCachedInvestigationPersistent(cacheKey, payload, weakResult ? 5 * 60 * 1000 : undefined);
     return NextResponse.json(payload);
   } catch (err) {
-    console.error('Investigation API error:', err);
+    console.error('Investigation API error:', err instanceof Error ? err.name : 'unknown');
     return NextResponse.json(
       { error: 'Erro interno ao processar investigação OSINT.' },
       { status: 500 }
