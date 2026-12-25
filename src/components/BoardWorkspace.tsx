@@ -211,6 +211,7 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
               value: targetNode.data.value,
               includeMockFallback,
               apiKeys,
+              depth: (await fetch('/api/premium/status').then(r=>r.json()).catch(()=>({premium:false}))).premium ? 'premium' : 'basic',
             }),
           });
 
@@ -736,7 +737,8 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     }
   }
 
-  function handleExportJson() {
+  async function requirePremium(){const r=await fetch('/api/premium/status',{method:'POST'});if(!r.ok){setStatusBanner({text:'Relatório/exportação é Premium. Ative seu código em /premium.',tone:'warn'});return false}return true}
+  async function handleExportJson() { if(!(await requirePremium()))return;
     const blob = new Blob(
       [JSON.stringify({ app: 'hunter-osint', version: 1, exportedAt: new Date().toISOString(), title: boardTitle, nodes, edges, history }, null, 2)],
       { type: 'application/json' }
@@ -749,7 +751,7 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     URL.revokeObjectURL(url);
   }
 
-  function handleExportCsv() {
+  async function handleExportCsv() { if(!(await requirePremium()))return;
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = [
       ['registro', 'id', 'tipo', 'rotulo', 'valor_normalizado', 'fonte', 'url_fonte', 'confianca', 'data_hora'].join(','),
@@ -783,7 +785,7 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     URL.revokeObjectURL(url);
   }
 
-  function handleExportReport() {
+  async function handleExportReport() { if(!(await requirePremium()))return;
     // Relatório imprimível (Salvar como PDF no navegador): sem dependência
     // pesada de PDF; HTML autônomo com @media print.
     const esc = (v: unknown) =>
@@ -847,7 +849,7 @@ export function BoardWorkspace({ initialBoard, userId }: BoardWorkspaceProps) {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
-  async function handleExportPng() {
+  async function handleExportPng() { if(!(await requirePremium()))return;
     if (!canvasRef.current) return;
     try {
       const dataUrl = await toPng(canvasRef.current, { backgroundColor: '#09090b' });
