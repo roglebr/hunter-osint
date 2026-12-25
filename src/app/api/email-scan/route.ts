@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 import { getServerSession } from '@/lib/auth';
 import { hasPremium } from '@/lib/premium';
 import { queryIntelBaseEmail } from '@/lib/osint/intelbaseLookup';
-import { getCloudKeys } from '@/lib/serverKeys';
+import { getAdminApiKeys } from '@/lib/serverKeys';
 import { fetchWithRetry } from '@/lib/osint/utils';
 
 const FREE_PROVIDERS = new Set([
@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
   const [localPart, domain] = email.split('@');
   const isDisposable = DISPOSABLE_DOMAINS.has(domain);
   const isFreeProvider = FREE_PROVIDERS.has(domain);
-  const { keys: serverKeys } = await getCloudKeys(session.userId);
+  const { keys: serverKeys } = await getAdminApiKeys(session);
 
   const hasIntelBase = Boolean(serverKeys.intelbaseKey || process.env.INTELBASE_API_KEY);
 
