@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from '@/lib/auth';
+import { getServerSession, isAdminSession } from '@/lib/auth';
 
 export async function GET() {
   const user = await getServerSession();
@@ -11,6 +11,7 @@ export async function GET() {
       userId: user.userId,
       name: user.name,
       email: user.email,
+      isAdmin: isAdminSession(user),
     },
   });
 }
