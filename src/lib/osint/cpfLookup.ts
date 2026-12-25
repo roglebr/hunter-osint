@@ -130,7 +130,7 @@ export async function investigateCPF(
   {
     const acc: SourceResult = { discoveries, sourceSummary, updatedDetails, warnings };
     mergeResults(acc, await checkMte(digits));
-    discoveries.push(...officialPivots(formatted, { document: formatted }).slice(0, 1));
+    discoveries.push(...officialPivots(formatted, { document: formatted }).slice(0, 2));
   }
   const web = await webSearch(`"${formatted}" OR "${masked}" OR "${maskedAlt}"`, apiKeys, 'Menção web ao CPF');
   discoveries.push(...web.discoveries);
