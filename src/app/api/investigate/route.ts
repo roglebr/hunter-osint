@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth';
 import { hasPremium } from '@/lib/premium';
+import { isPremiumPackDiscovery, premiumPackPivots } from '@/lib/premiumPack';
 import { getCloudKeys } from '@/lib/serverKeys';
 import {
   getCachedInvestigationPersistent,
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
       .update(JSON.stringify(apiKeys ?? {}) + String(includeMockFallback))
       .digest('hex')
       .slice(0, 8);
-    const cacheKey = `${type}:${normalizedValue}:${keyFingerprint}:${premium && depth==='premium' ? 'premium' : 'basic'}`;
+    const cacheKey = `${type}:${normalizedValue}:${keyFingerprint}:${premium && depth==='premium' ? 'premium' : 'basic'}:pack1`;
 
     const cached = await getCachedInvestigationPersistent(cacheKey);
     if (cached) {
@@ -180,10 +181,12 @@ export async function POST(req: NextRequest) {
     });
 
     const isPremiumResult = premium && depth === 'premium';
-    const visibleDiscoveries = isPremiumResult ? stampedDiscoveries : stampedDiscoveries.filter(d=>!/maigret|cruzamento/i.test(d.source)).slice(0,15);
+    const visibleDiscoveries = isPremiumResult
+      ? [...stampedDiscoveries, ...premiumPackPivots(type)]
+      : stampedDiscoveries.filter(d=>!/maigret|cruzamento/i.test(d.source) && !isPremiumPackDiscovery(d)).slice(0,15);
     const payload: InvestigateResponse = {
       query: { type, value: value.trim(), normalizedValue },
-      sourceSummary: Array.from(new Set(result.sourceSummary)),
+      sourceSummary: Array.from(new Set(result.sourceSummary)).filter(s=>isPremiumResult || !/emailosint|intelbase|surfface|lookups|digga|e-notariado|registro de im|registro rural|patrim|start\.me/i.test(s)),
       updatedSourceDetails: result.updatedDetails,
       discoveries: visibleDiscoveries,
       warnings: Array.from(new Set([...result.warnings, ...(isPremiumResult?[]:['Hunter básico: resultado essencial (até 15 itens, sem busca profunda/cruzamento). Premium libera investigação completa.'])])),
