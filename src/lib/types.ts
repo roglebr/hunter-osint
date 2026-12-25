@@ -98,6 +98,7 @@ export interface InvestigateRequest {
   value: string;
   includeMockFallback?: boolean;
   apiKeys?: UserApiKeys;
+  depth?: 'basic' | 'premium';
 }
 
 export interface DiscoveredEntity {
