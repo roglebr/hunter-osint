@@ -1,0 +1,56 @@
+import { Suspense } from 'react';
+import Link from 'next/link';
+import { connection } from 'next/server';
+import { hasPremium } from '@/lib/premium';
+import { PREMIUM_PACK } from '@/lib/premiumPack';
+
+// Server Component: sem Premium, nomes/links do pack nem são renderizados.
+export default function PremiumToolsPage() {
+  return <Suspense fallback={<main style={{ padding: 24, fontFamily: 'system-ui' }}>Carregando…</main>}><PremiumTools /></Suspense>;
+}
+
+async function PremiumTools() {
+  await connection();
+  const premium = await hasPremium();
+  if (!premium) {
+    return (
+      <main style={{ maxWidth: 640, margin: '48px auto', padding: 24, fontFamily: 'system-ui' }}>
+        <h1>Ferramentas Premium</h1>
+        <p>Área exclusiva de quem ativou o Hunter Premium com o código do curso Completo.</p>
+        <p><Link href="/premium">Ativar meu código Premium</Link></p>
+      </main>
+    );
+  }
+  return (
+    <main style={{ maxWidth: 960, margin: '40px auto', padding: 24, fontFamily: 'system-ui', color: '#e4e4e7' }}>
+      <h1 style={{ color: '#fff' }}>Pack de ferramentas Premium</h1>
+      <p>
+        Pivôs guiados: o Hunter não automatiza nem envia seus dados para estas
+        ferramentas. Você abre, confere a finalidade e digita só no site oficial.
+        Resultado é pista até confirmar em fonte primária.
+      </p>
+      <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill,minmax(280px,1fr))', marginTop: 24 }}>
+        {PREMIUM_PACK.map((t) => (
+          <section key={t.id} style={{ border: `1px solid ${t.restricted ? '#7f1d1d' : '#27272a'}`, borderRadius: 16, padding: 18, background: '#09090b' }}>
+            <p style={{ fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', color: t.restricted ? '#fca5a5' : '#fbbf24', margin: 0 }}>
+              {t.category}{t.restricted ? ' — uso restrito' : ''}
+            </p>
+            <h2 style={{ color: '#fff', fontSize: 18, margin: '8px 0' }}>{t.name}</h2>
+            <p style={{ fontSize: 14, lineHeight: 1.5 }}>{t.when}</p>
+            <p style={{ fontSize: 13, color: '#a1a1aa' }}><strong>Entrada:</strong> {t.input}</p>
+            <p style={{ fontSize: 13, color: t.restricted ? '#fecaca' : '#a1a1aa' }}><strong>Limite:</strong> {t.limit}</p>
+            <a href={t.url} target="_blank" rel="noreferrer"
+               style={{ display: 'inline-block', marginTop: 8, padding: '10px 16px', borderRadius: 10, background: '#b45309', color: '#fff', fontWeight: 600, textDecoration: 'none' }}>
+              Abrir ferramenta
+            </a>
+          </section>
+        ))}
+      </div>
+      <p style={{ marginTop: 24, fontSize: 13, color: '#a1a1aa' }}>
+        Checklist: finalidade legítima em uma frase, dado obtido licitamente,
+        mínimo necessário, confirmação em fonte primária e registro de data,
+        entrada, saída e limite no relatório. Se um item falhar, pare.
+      </p>
+    </main>
+  );
+}
