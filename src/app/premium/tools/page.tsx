@@ -16,18 +16,21 @@ async function PremiumTools() {
     return (
       <main style={{ maxWidth: 640, margin: '48px auto', padding: 24, fontFamily: 'system-ui' }}>
         <h1>Ferramentas Premium</h1>
-        <p>Área exclusiva de quem ativou o Hunter Premium com o código do curso Completo.</p>
+        <p>Área exclusiva de quem ativou o Hunter Premium com o código do Completo do Investigador OSINT Profissional — Pós-golpe: localizar pessoas, bens e registros públicos, preservar evidências e montar relatório.</p>
         <p><Link href="/premium">Ativar meu código Premium</Link></p>
       </main>
     );
   }
   return (
     <main style={{ maxWidth: 960, margin: '40px auto', padding: 24, fontFamily: 'system-ui', color: '#e4e4e7' }}>
-      <h1 style={{ color: '#fff' }}>Pack de ferramentas Premium</h1>
+      <h1 style={{ color: '#fff' }}>Pack Premium — 29 ferramentas do caso ocorrido</h1>
       <p>
-        Pivôs guiados: o Hunter não automatiza nem envia seus dados para estas
-        ferramentas. Você abre, confere a finalidade e digita só no site oficial.
-        Resultado é pista até confirmar em fonte primária.
+        Para o caso que já ocorreu — recebedor e empresa, processos e bens,
+        preservação e relatório de cobrança. São pivôs guiados: o Hunter não
+        automatiza nem envia seus dados para estas ferramentas. Você abre,
+        confere a finalidade e digita só no site oficial. Resultado é pista até
+        confirmar em fonte primária, sem promessa de recuperar dinheiro ou
+        localizar qualquer pessoa.
       </p>
       <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill,minmax(280px,1fr))', marginTop: 24 }}>
         {PREMIUM_PACK.map((t) => (
@@ -48,9 +51,10 @@ async function PremiumTools() {
         ))}
       </div>
       <p style={{ marginTop: 24, fontSize: 13, color: '#a1a1aa' }}>
-        Checklist: finalidade legítima em uma frase, dado obtido licitamente,
-        mínimo necessário, confirmação em fonte primária e registro de data,
-        entrada, saída e limite no relatório. Se um item falhar, pare.
+        Checklist: acolhimento e original preservado, protocolo de MED/BO
+        registrado quando couber, finalidade legítima em uma frase, dado obtido
+        licitamente, mínimo necessário, confirmação em fonte primária e registro
+        de data, entrada, saída e limite no relatório. Se um item falhar, pare.
       </p>
     </main>
   );
