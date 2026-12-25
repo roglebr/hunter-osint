@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, BookOpen, CheckCircle2, KeyRound, ShieldAlert } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
+import { useAuth } from '@/lib/useAuth';
 import { AdSlot } from '@/components/AdSense';
 
 const GUIDES = [
@@ -173,6 +174,7 @@ const GUIDES = [
 
 export default function DocsPage() {
   const [lang, setLang] = useState<'pt' | 'en'>('pt');
+  const { user } = useAuth();
   const isPt = lang === 'pt';
 
   return (
@@ -187,13 +189,15 @@ export default function DocsPage() {
             <ArrowLeft className="h-3.5 w-3.5" />{' '}
             {isPt ? 'Voltar para Meus Quadros' : 'Back to My Boards'}
           </Link>
+          {user?.isAdmin && (
           <Link
             href="/configuracoes"
             className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-300 hover:text-white"
           >
             <KeyRound className="h-3.5 w-3.5 text-amber-400" />
-            {isPt ? 'Configurar Chaves (Fase 2)' : 'Configure API Keys (Phase 2)'}
+            {isPt ? 'Chaves de API (administrador)' : 'API Keys (admin)'}
           </Link>
+          )}
         </div>
 
         <div className="flex items-center gap-3">
