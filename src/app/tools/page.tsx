@@ -344,7 +344,7 @@ export default function NetworkToolsPage() {
 
   const tabs: Array<{ id: ToolTab; label: string; icon: typeof Link2 }> = [
     { id: 'scanner', label: 'Scanner ao Vivo', icon: Terminal },
-    { id: 'email-osint', label: 'EmailOSINT', icon: Mail },
+    { id: 'email-osint', label: 'E-mail reverso', icon: Mail },
     { id: 'unshorten', label: 'Expansor de URL', icon: Link2 },
     { id: 'reverse-image', label: 'Busca Reversa', icon: ImageIcon },
     { id: 'ip', label: 'IP & ASN', icon: Network },
@@ -670,11 +670,11 @@ export default function NetworkToolsPage() {
           </section>
         )}
 
-        {/* TAB 0B: EmailOSINT Reverse Lookup */}
+        {/* TAB 0B: Reverse email lookup */}
         {tab === 'email-osint' && (
           <section className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 space-y-5">
             <GuideBox
-              title="EmailOSINT (Lookup Reverso em Tempo Real)"
+              title="E-mail reverso (lookup em tempo real)"
               text="Consulta em paralelo DNS (MX/SPF/DMARC), detecção de e-mail descartável, Gravatar, GitHub, Duolingo, Unavatar e vazamentos públicos (XposedOrNot + HIBP opcional, sem senhas), calculando o nível de risco automaticamente."
             />
 
@@ -823,7 +823,7 @@ export default function NetworkToolsPage() {
                   </div>
                 </div>
 
-                {/* IntelBase-style Scorecards (Autenticidade & Exposição) */}
+                {/* Scorecards (Autenticidade & Exposição) */}
                 {typeof emailSummary.authenticityScore === 'number' &&
                   typeof emailSummary.exposureScore === 'number' && (
                     <div className="grid gap-3 sm:grid-cols-2">
@@ -1981,6 +1981,7 @@ export default function NetworkToolsPage() {
                 </div>
               )}
             </section>
+
           </div>
         )}
 
