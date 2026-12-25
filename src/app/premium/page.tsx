@@ -24,7 +24,7 @@ const BENEFITS = [
   },
   {
     title: 'Pack de ferramentas de levantamento',
-    text: 'Bônus do Completo: pack com 11 ferramentas de levantamento além do Hunter, com função, custo e limite legal de cada uma.',
+    text: 'Bônus do Completo: pack com 29 ferramentas de levantamento além do Hunter, com função, custo e limite legal de cada uma.',
   },
 ];
 
