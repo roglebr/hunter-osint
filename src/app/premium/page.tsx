@@ -1,5 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 
 const COURSE_URL = process.env.NEXT_PUBLIC_COURSE_URL || '';
 const SUPPORT_EMAIL = 'faleconoscorbs@gmail.com';
@@ -81,8 +83,17 @@ export default function PremiumPage() {
 
   return (
     <main className="bg-grid-osint min-h-screen text-zinc-100">
+      <div className="mx-auto max-w-5xl px-5 pt-6">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900/80 px-4 py-2 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Voltar para a página inicial
+        </Link>
+      </div>
       {/* Hero */}
-      <section className="mx-auto max-w-5xl px-5 pb-14 pt-16 text-center sm:pt-24">
+      <section className="mx-auto max-w-5xl px-5 pb-14 pt-10 text-center sm:pt-14">
         <p className="mb-4 inline-block rounded-full border border-amber-400/40 bg-amber-400/10 px-4 py-1 text-xs font-bold uppercase tracking-widest text-amber-300">
           Curso + Hunter Premium
         </p>

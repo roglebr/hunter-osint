@@ -14,8 +14,27 @@ async function PremiumTools() {
   const premium = await hasPremium();
   if (!premium) {
     return (
-      <main style={{ maxWidth: 640, margin: '48px auto', padding: 24, fontFamily: 'system-ui' }}>
-        <h1>Ferramentas Premium</h1>
+      <main style={{ maxWidth: 640, margin: '48px auto', padding: 24, fontFamily: 'system-ui', color: '#e4e4e7' }}>
+        <p style={{ marginBottom: 20 }}>
+          <Link
+            href="/"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 14px',
+              borderRadius: 999,
+              border: '1px solid #27272a',
+              background: '#18181b',
+              color: '#e4e4e7',
+              fontSize: 13,
+              textDecoration: 'none',
+            }}
+          >
+            ← Voltar para a página inicial
+          </Link>
+        </p>
+        <h1 style={{ color: '#fff' }}>Ferramentas Premium</h1>
         <p>Área exclusiva de quem ativou o Hunter Premium com o código do Completo do Investigador Digital Profissional — Pós-golpe: localizar pessoas, bens e registros públicos, preservar evidências e montar relatório.</p>
         <p><Link href="/premium">Ativar meu código Premium</Link></p>
       </main>
@@ -23,6 +42,25 @@ async function PremiumTools() {
   }
   return (
     <main style={{ maxWidth: 960, margin: '40px auto', padding: 24, fontFamily: 'system-ui', color: '#e4e4e7' }}>
+      <p style={{ marginBottom: 20 }}>
+        <Link
+          href="/"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '8px 14px',
+            borderRadius: 999,
+            border: '1px solid #27272a',
+            background: '#18181b',
+            color: '#e4e4e7',
+            fontSize: 13,
+            textDecoration: 'none',
+          }}
+        >
+          ← Voltar para a página inicial
+        </Link>
+      </p>
       <h1 style={{ color: '#fff' }}>Pack Premium — 43 ferramentas do caso ocorrido</h1>
       <p>
         Para o caso que já ocorreu — recebedor e empresa, processos e bens,
